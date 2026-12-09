@@ -1,7 +1,8 @@
 import json
+from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -15,8 +16,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .frame_recovery import FrameRecovery
 from .library import delete_annotation, update_annotation
 from .media import format_timestamp
+
+
+RESTORE_STROKE = "restore"
 
 
 class FrameCanvas(QWidget):
@@ -25,6 +30,7 @@ class FrameCanvas(QWidget):
     def __init__(self, image, drawing):
         super().__init__()
         self.image = image
+        self.clean_image = None
         self.pen_color = QColor("#ff585d")
         self.stroke_width = max(2.0, max(image.width(), image.height()) / 175)
         self.strokes = []
@@ -32,7 +38,7 @@ class FrameCanvas(QWidget):
             path = QPainterPath(QPointF(*points[0]))
             for x, y in points[1:]:
                 path.lineTo(x, y)
-            self.strokes.append((QColor(color) if color is not None else None, path))
+            self.strokes.append((color, path))
         self.tool = "freehand"
         self.active_path = None
         self.active_straight_line = False
@@ -58,20 +64,25 @@ class FrameCanvas(QWidget):
             min(max(y, 0), self.image.height() - 1),
         )
 
-    def render_strokes(self, size):
+    def render_strokes(self, size, *, flattened=False):
         layer = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
         layer.fill(Qt.GlobalColor.transparent)
         painter = QPainter(layer)
+        if flattened:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(layer.rect(), self.image)
         painter.scale(size.width() / self.image.width(), size.height() / self.image.height())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for color, path in self.strokes:
-            if color is None:
+            if flattened and color != RESTORE_STROKE:
+                continue
+            if color is None or color == RESTORE_STROKE:
                 painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
                 pen = QPen(QColor("black"))
                 pen.setWidthF(self.stroke_width * 4)
             else:
                 painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-                pen = QPen(color)
+                pen = QPen(QColor(color))
                 pen.setWidthF(self.stroke_width)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -83,25 +94,40 @@ class FrameCanvas(QWidget):
         painter.end()
         return layer
 
+    def has_restorations(self):
+        return any(color == RESTORE_STROKE for color, _ in self.strokes)
+
+    def paint_frame(self, painter, target):
+        if target.isEmpty():
+            return
+        size = target.size().toSize()
+        if self.clean_image is not None and self.has_restorations():
+            painter.drawImage(target, self.clean_image)
+            painter.drawImage(target, self.render_strokes(size, flattened=True))
+        else:
+            painter.drawImage(target, self.image)
+        if self.strokes:
+            painter.drawImage(target, self.render_strokes(size))
+
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor("#151515"))
-        target = self.image_rect()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawImage(target, self.image)
-        if self.strokes:
-            painter.drawImage(target, self.render_strokes(target.size().toSize()))
+        self.paint_frame(painter, self.image_rect())
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton or not self.image_rect().contains(event.position()):
             super().mousePressEvent(event)
             return
         erasing = self.tool == "eraser"
-        if erasing and not any(color is not None for color, _ in self.strokes):
+        if erasing and self.clean_image is None and not self.strokes:
             return
+        color = self.pen_color.name()
+        if erasing:
+            color = RESTORE_STROKE if self.clean_image is not None else None
         self.active_path = QPainterPath(self.image_point(event.position()))
         self.active_straight_line = self.tool == "line"
-        self.strokes.append((None if erasing else self.pen_color, self.active_path))
+        self.strokes.append((color, self.active_path))
         self.update()
         self.drawing_changed.emit(True)
 
@@ -133,17 +159,16 @@ class FrameCanvas(QWidget):
         for color, path in self.strokes:
             points = [path.elementAt(index) for index in range(path.elementCount())]
             strokes.append([
-                color.name() if color is not None else None,
+                color,
                 [[point.x, point.y] for point in points],
             ])
         return json.dumps(strokes, separators=(",", ":"))
 
     def jpeg(self):
-        image = self.image.convertToFormat(QImage.Format.Format_RGB32)
-        if self.strokes:
-            painter = QPainter(image)
-            painter.drawImage(0, 0, self.render_strokes(image.size()))
-            painter.end()
+        image = QImage(self.image.size(), QImage.Format.Format_RGB32)
+        painter = QPainter(image)
+        self.paint_frame(painter, QRectF(image.rect()))
+        painter.end()
         return encode_image(image, "JPEG", 95)
 
 
@@ -223,17 +248,31 @@ class AnnotationDialog(QDialog):
         if choice == buttons.Yes:
             self.done(self.DELETE_REQUESTED)
 
+    def prepare_flattened_eraser(self, row):
+        status = QLabel("Flattened marks · Finding the matching frame in the original recording…")
+        status.setWordWrap(True)
+        self.layout().insertWidget(1, status)
 
-def capture_image(frame):
-    image = frame.toImage()
-    if image.isNull():
-        raise ValueError("No video frame is available to annotate.")
-    rotation = frame.rotation().value
-    if rotation:
-        image = image.transformed(QTransform().rotate(rotation))
-    if frame.mirrored():
-        image = image.mirrored(True, False)
-    return image
+        def use_original(image):
+            if not image.isNull() and image.size() == self.canvas.image.size():
+                self.canvas.clean_image = image
+                self.canvas.update()
+                status.setText("Flattened marks · The eraser restores the original frame underneath.")
+            else:
+                status.setText("Flattened marks · Matching source frame unavailable. The eraser works on editable ink.")
+
+        stored = QImage.fromData(row["clean_image"]) if row["clean_image"] is not None else QImage()
+        if not stored.isNull() and stored.size() == self.canvas.image.size():
+            use_original(stored)
+            return
+        source = Path(row["path"])
+        if not source.is_file():
+            use_original(QImage())
+            return
+        recovery = FrameRecovery(self.canvas.image, row["timestamp_ms"], self)
+        recovery.finished.connect(use_original)
+        self.finished.connect(recovery.cancel)
+        recovery.start(source)
 
 
 def edit_annotation(connection, row, parent=None):
@@ -246,6 +285,8 @@ def edit_annotation(connection, row, parent=None):
         image, row["timestamp_ms"], parent, note=row["note"], drawing=original_drawing, editing=True
     )
     try:
+        if row["has_flattened"]:
+            dialog.prepare_flattened_eraser(row)
         result = dialog.exec()
         if result == AnnotationDialog.DELETE_REQUESTED:
             with connection:
@@ -258,11 +299,18 @@ def edit_annotation(connection, row, parent=None):
         if note == row["note"] and drawing == original_drawing:
             return False
         image = dialog.canvas.jpeg() if drawing != original_drawing else row["frame"]
+        clean_image = None
+        if (
+            row["clean_image"] is None
+            and dialog.canvas.clean_image is not None
+            and dialog.canvas.has_restorations()
+        ):
+            clean_image = encode_image(dialog.canvas.clean_image, "PNG")
     finally:
         dialog.deleteLater()
     with connection:
         update_annotation(
             connection, row["bookmark_id"], note, image, base_image=base_image,
-            drawing=drawing, revision=row["revision"],
+            drawing=drawing, revision=row["revision"], clean_image=clean_image,
         )
     return True

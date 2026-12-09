@@ -22,7 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .annotation import AnnotationDialog, capture_image, edit_annotation, encode_image
+from .annotation import AnnotationDialog, edit_annotation, encode_image
+from .frame_recovery import capture_image
 from .library import find_bookmarks, get_annotation, save_annotation, save_bookmark
 from .media import format_timestamp
 
@@ -263,7 +264,9 @@ class ReviewWindow(QWidget):
         for row in find_bookmarks(self.connection, video_id=self.video_id):
             timestamp = row["timestamp_ms"]
             label = format_timestamp(timestamp)
-            if row["has_annotation"]:
+            if row["has_flattened"]:
+                label += " · Flattened annotation"
+            elif row["has_annotation"]:
                 label += " · Annotation"
             if row["note"]:
                 label += f"\n{row['note']}"

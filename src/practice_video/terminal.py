@@ -209,20 +209,19 @@ class LibraryApp(App[None]):
         heading = self.query_one("#bookmarks-heading", Static)
         heading.update("Search results" if note or activity else "Bookmarks")
         bookmarks = self.query_one("#bookmarks", OptionList)
-        bookmarks.set_options(
-            Option(
-                Text.assemble(
-                    (media.format_timestamp(row["timestamp_ms"]), f"bold {BLACK_THEME.accent}"),
-                    ("  " + Path(row["path"]).name, "dim"),
-                    ("  · Annotation", "bold") if row["has_annotation"] else "",
-                    "\n" + " ".join(row["note"].split()) if row["note"] else "",
-                    overflow="ellipsis",
-                    no_wrap=True,
-                ),
-                id=str(row["id"]),
-            )
-            for row in self.bookmark_rows
-        )
+        options = []
+        for row in self.bookmark_rows:
+            prompt = Text(overflow="ellipsis", no_wrap=True)
+            prompt.append(media.format_timestamp(row["timestamp_ms"]), style=f"bold {BLACK_THEME.accent}")
+            if row["has_flattened"]:
+                prompt.append("  · Flattened annotation", style="bold")
+            elif row["has_annotation"]:
+                prompt.append("  · Annotation", style="bold")
+            prompt.append("  " + Path(row["path"]).name, style="dim")
+            if row["note"]:
+                prompt.append("\n" + " ".join(row["note"].split()))
+            options.append(Option(prompt, id=str(row["id"])))
+        bookmarks.set_options(options)
         bookmarks.highlighted = next(
             (index for index, row in enumerate(self.bookmark_rows) if row["id"] == selected_id),
             0 if self.bookmark_rows else None,
@@ -247,7 +246,9 @@ class LibraryApp(App[None]):
         if row is not None:
             heading = f"{media.format_timestamp(row['timestamp_ms'])}  {Path(row['path']).name}  [{row['activity']}]"
             message = Text.assemble((heading, "bold"), "\n", row["note"])
-            if row["has_annotation"]:
+            if row["has_flattened"]:
+                message.append("\nFlattened annotation. Enter opens the editor.")
+            elif row["has_annotation"]:
                 message.append("\nEnter opens the annotation editor.")
         elif not self.recording_rows:
             message = Text("Press A to add a recording.")

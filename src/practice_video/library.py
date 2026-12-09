@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS annotation_layers (
     revision INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS annotation_source_frames (
+    bookmark_id INTEGER PRIMARY KEY REFERENCES annotation_layers(bookmark_id) ON DELETE CASCADE,
+    clean_image BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS deleted_bookmark_ids (
     id INTEGER PRIMARY KEY
 );
@@ -115,19 +120,25 @@ def insert_annotation_layers(connection, bookmark_id, base_image, drawing):
 
 
 def get_annotation(connection, bookmark_id):
+    # Annotations saved before editable strokes used the flattened JPEG as their base image.
     return connection.execute(
         """
-        SELECT a.bookmark_id, b.timestamp_ms, b.note, a.image AS frame,
-               l.base_image, l.drawing, l.revision
+        SELECT a.bookmark_id, b.timestamp_ms, b.note, a.image AS frame, v.path,
+               l.base_image, l.drawing, l.revision, s.clean_image,
+               (l.bookmark_id IS NULL OR substr(l.base_image, 1, 2) = X'FFD8') AS has_flattened
         FROM annotations AS a JOIN bookmarks AS b ON b.id = a.bookmark_id
+        JOIN videos AS v ON v.id = b.video_id
         LEFT JOIN annotation_layers AS l ON l.bookmark_id = a.bookmark_id
+        LEFT JOIN annotation_source_frames AS s ON s.bookmark_id = a.bookmark_id
         WHERE a.bookmark_id = ?
         """,
         (bookmark_id,),
     ).fetchone()
 
 
-def update_annotation(connection, bookmark_id, note, image, *, base_image, drawing, revision):
+def update_annotation(
+    connection, bookmark_id, note, image, *, base_image, drawing, revision, clean_image=None
+):
     if revision is None:
         cursor = insert_annotation_layers(connection, bookmark_id, base_image, drawing)
     else:
@@ -141,6 +152,11 @@ def update_annotation(connection, bookmark_id, note, image, *, base_image, drawi
     if not cursor.rowcount:
         raise ValueError("This annotation changed in another window. Reopen it to edit the latest version.")
 
+    if clean_image is not None:
+        connection.execute(
+            "INSERT INTO annotation_source_frames (bookmark_id, clean_image) VALUES (?, ?)",
+            (bookmark_id, clean_image),
+        )
     connection.execute("UPDATE annotations SET image = ? WHERE bookmark_id = ?", (image, bookmark_id))
     connection.execute("UPDATE bookmarks SET note = ? WHERE id = ?", (note, bookmark_id))
 
@@ -180,9 +196,13 @@ def find_bookmarks(connection, *, video_id=None, activity=None, text=None):
         """
         SELECT b.id, b.video_id, b.timestamp_ms, b.note,
                (b.frame IS NOT NULL OR a.bookmark_id IS NOT NULL) AS has_frame,
-               a.bookmark_id IS NOT NULL AS has_annotation, v.path, v.activity
+               a.bookmark_id IS NOT NULL AS has_annotation,
+               (a.bookmark_id IS NOT NULL AND
+                (l.bookmark_id IS NULL OR substr(l.base_image, 1, 2) = X'FFD8')) AS has_flattened,
+               v.path, v.activity
         FROM bookmarks AS b JOIN videos AS v ON v.id = b.video_id
         LEFT JOIN annotations AS a ON a.bookmark_id = b.id
+        LEFT JOIN annotation_layers AS l ON l.bookmark_id = a.bookmark_id
         WHERE (? IS NULL OR b.video_id = ?)
           AND (? IS NULL OR casefold(v.activity) = ?)
           AND (? IS NULL OR instr(casefold(b.note), ?) > 0)

@@ -79,7 +79,9 @@ def show_bookmarks(rows):
     for row in rows:
         found = True
         frame = ""
-        if row["has_annotation"]:
+        if row["has_flattened"]:
+            frame = " | flattened annotation"
+        elif row["has_annotation"]:
             frame = " | annotation"
         elif row["has_frame"]:
             frame = " | still frame"
