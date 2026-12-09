@@ -9,11 +9,25 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
+from textual.theme import Theme
 from textual.widgets import Button, Footer, Header, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from . import media
 from .library import find_bookmarks, list_videos, register_video, save_bookmark
+
+
+BLACK_THEME = Theme(
+    name="practice-black",
+    primary="#81d4d1",
+    accent="#81d4d1",
+    foreground="#eeeeee",
+    background="#000000",
+    surface="#0d0d0d",
+    panel="#151515",
+    error="#ff9999",
+    variables={"footer-key-foreground": "#81d4d1"},
+)
 
 
 class EntryDialog(ModalScreen[int | None]):
@@ -75,36 +89,38 @@ class LibraryApp(App[None]):
     ]
 
     CSS = """
-    Screen { background: #101926; color: #e8effa; }
-    Header, Footer { background: #17283c; color: #e8effa; }
+    Screen { background: $background; color: $foreground; }
+    Header, Footer { background: $panel; color: $foreground; }
     #filters { height: 3; padding: 0 1; margin: 1 0; }
     #note-search { width: 2fr; margin-right: 1; }
     #activity-filter { width: 1fr; }
     #library { height: 1fr; padding: 0 1; }
-    .panel { height: 1fr; border: round #344960; background: #152236; padding: 0 1; }
-    .panel:focus-within { border: round #65cbd4; }
+    .panel { height: 1fr; border: round #3a3a3a; background: $surface; padding: 0 1; }
+    .panel:focus-within { border: round $primary; }
     #recordings-panel { width: 36%; margin-right: 1; }
     #bookmarks-panel { width: 1fr; }
-    .panel-title { text-style: bold; color: #9fe1eb; height: auto; margin-bottom: 1; }
-    OptionList { height: 1fr; background: #152236; border: none; padding: 0; }
-    OptionList > .option-list--option-highlighted { background: #27556b; color: #ffffff; }
+    .panel-title { text-style: bold; color: $foreground; height: auto; margin-bottom: 1; }
+    OptionList { height: 1fr; background: $surface; border: none; padding: 0; }
+    OptionList > .option-list--option-highlighted { background: #203434; color: $foreground; }
     #note-details {
-        height: 5; margin: 1 1 0 1; padding: 0 1; background: #17283c;
-        border: round #344960;
+        height: 5; margin: 1 1 0 1; padding: 0 1; background: $panel;
+        border: round #3a3a3a;
     }
     #note-text { height: auto; }
-    EntryDialog { align: center middle; background: #101926 70%; }
+    EntryDialog { align: center middle; background: $background 70%; }
     #entry-dialog {
         width: 64; max-width: 95%; height: auto; padding: 1 2;
-        border: round #65cbd4; background: #152236;
+        border: round $primary; background: $surface;
     }
-    #entry-error { color: #ffaaaa; min-height: 1; height: auto; }
+    #entry-error { color: $error; min-height: 1; height: auto; }
     #entry-actions { height: 3; }
     #entry-actions Button { margin-right: 1; }
     """
 
     def __init__(self, connection, db_path):
         super().__init__()
+        self.register_theme(BLACK_THEME)
+        self.theme = BLACK_THEME.name
         self.connection = connection
         self.db_path = db_path
         self.recording_rows = []
@@ -178,7 +194,7 @@ class LibraryApp(App[None]):
         bookmarks.set_options(
             Option(
                 Text.assemble(
-                    (media.format_timestamp(row["timestamp_ms"]), "bold cyan"),
+                    (media.format_timestamp(row["timestamp_ms"]), f"bold {BLACK_THEME.accent}"),
                     ("  " + Path(row["path"]).name, "dim"),
                     "\n" + " ".join(row["note"].split()),
                     overflow="ellipsis",
