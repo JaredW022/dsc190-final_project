@@ -31,8 +31,8 @@ class FrameCanvas(QWidget):
             path = QPainterPath(QPointF(*points[0]))
             for x, y in points[1:]:
                 path.lineTo(x, y)
-            self.strokes.append((QColor(color), path))
-        self.straight_line = False
+            self.strokes.append((QColor(color) if color is not None else None, path))
+        self.tool = "freehand"
         self.active_path = None
         self.active_straight_line = False
         self.setMinimumSize(280, 180)
@@ -57,11 +57,21 @@ class FrameCanvas(QWidget):
             min(max(y, 0), self.image.height() - 1),
         )
 
-    def paint_strokes(self, painter):
+    def render_strokes(self, size):
+        layer = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+        layer.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(layer)
+        painter.scale(size.width() / self.image.width(), size.height() / self.image.height())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for color, path in self.strokes:
-            pen = QPen(color)
-            pen.setWidthF(self.stroke_width)
+            if color is None:
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+                pen = QPen(QColor("black"))
+                pen.setWidthF(self.stroke_width * 4)
+            else:
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+                pen = QPen(color)
+                pen.setWidthF(self.stroke_width)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
@@ -69,6 +79,8 @@ class FrameCanvas(QWidget):
                 painter.drawPoint(path.currentPosition())
             else:
                 painter.drawPath(path)
+        painter.end()
+        return layer
 
     def paintEvent(self, _event):
         painter = QPainter(self)
@@ -76,18 +88,19 @@ class FrameCanvas(QWidget):
         target = self.image_rect()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.drawImage(target, self.image)
-        painter.setClipRect(target)
-        painter.translate(target.topLeft())
-        painter.scale(target.width() / self.image.width(), target.height() / self.image.height())
-        self.paint_strokes(painter)
+        if self.strokes:
+            painter.drawImage(target, self.render_strokes(target.size().toSize()))
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton or not self.image_rect().contains(event.position()):
             super().mousePressEvent(event)
             return
+        erasing = self.tool == "eraser"
+        if erasing and not any(color is not None for color, _ in self.strokes):
+            return
         self.active_path = QPainterPath(self.image_point(event.position()))
-        self.active_straight_line = self.straight_line
-        self.strokes.append((self.pen_color, self.active_path))
+        self.active_straight_line = self.tool == "line"
+        self.strokes.append((None if erasing else self.pen_color, self.active_path))
         self.update()
         self.drawing_changed.emit(True)
 
@@ -118,14 +131,18 @@ class FrameCanvas(QWidget):
         strokes = []
         for color, path in self.strokes:
             points = [path.elementAt(index) for index in range(path.elementCount())]
-            strokes.append([color.name(), [[point.x, point.y] for point in points]])
+            strokes.append([
+                color.name() if color is not None else None,
+                [[point.x, point.y] for point in points],
+            ])
         return json.dumps(strokes, separators=(",", ":"))
 
     def jpeg(self):
         image = self.image.convertToFormat(QImage.Format.Format_RGB32)
-        painter = QPainter(image)
-        self.paint_strokes(painter)
-        painter.end()
+        if self.strokes:
+            painter = QPainter(image)
+            painter.drawImage(0, 0, self.render_strokes(image.size()))
+            painter.end()
         return encode_image(image, "JPEG", 95)
 
 
@@ -148,17 +165,21 @@ class AnnotationDialog(QDialog):
         self.note.setAccessibleName("Optional note")
 
         mode = QComboBox()
-        mode.addItem("Freehand", False)
-        mode.addItem("Straight line", True)
-        mode.currentIndexChanged.connect(
-            lambda _: setattr(self.canvas, "straight_line", mode.currentData())
-        )
+        mode.addItem("Freehand", "freehand")
+        mode.addItem("Straight line", "line")
+        mode.addItem("Eraser", "eraser")
         mode_label = QLabel("Drawing mode")
         mode_label.setBuddy(mode)
         colors = QComboBox()
         for label, color in (("Red", "#ff585d"), ("Yellow", "#ffda52"), ("White", "#ffffff"), ("Black", "#000000")):
             colors.addItem(label, QColor(color))
         colors.currentIndexChanged.connect(lambda _: setattr(self.canvas, "pen_color", colors.currentData()))
+
+        def update_tool():
+            self.canvas.tool = mode.currentData()
+            colors.setEnabled(self.canvas.tool != "eraser")
+
+        mode.currentIndexChanged.connect(update_tool)
         undo = QPushButton("Undo stroke")
         undo.setEnabled(bool(self.canvas.strokes))
         undo.clicked.connect(self.canvas.undo)
