@@ -1,3 +1,5 @@
+import json
+
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (
@@ -12,25 +14,30 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .library import update_annotation
 from .media import format_timestamp
 
 
 class FrameCanvas(QWidget):
     drawing_changed = Signal(bool)
 
-    def __init__(self, image, *, editable=True):
+    def __init__(self, image, drawing):
         super().__init__()
         self.image = image
-        self.pen_color = QColor("#ff585d") if editable else None
+        self.pen_color = QColor("#ff585d")
         self.stroke_width = max(2.0, max(image.width(), image.height()) / 175)
         self.strokes = []
+        for color, points in json.loads(drawing):
+            path = QPainterPath(QPointF(*points[0]))
+            for x, y in points[1:]:
+                path.lineTo(x, y)
+            self.strokes.append((QColor(color), path))
         self.straight_line = False
         self.active_path = None
         self.active_straight_line = False
         self.setMinimumSize(280, 180)
-        self.setAccessibleName("Annotation canvas" if editable else "Annotated frame")
-        if editable:
-            self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setAccessibleName("Annotation canvas")
+        self.setCursor(Qt.CursorShape.CrossCursor)
 
     def image_rect(self):
         size = self.image.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
@@ -75,11 +82,7 @@ class FrameCanvas(QWidget):
         self.paint_strokes(painter)
 
     def mousePressEvent(self, event):
-        if (
-            self.pen_color is None
-            or event.button() != Qt.MouseButton.LeftButton
-            or not self.image_rect().contains(event.position())
-        ):
+        if event.button() != Qt.MouseButton.LeftButton or not self.image_rect().contains(event.position()):
             super().mousePressEvent(event)
             return
         self.active_path = QPainterPath(self.image_point(event.position()))
@@ -111,24 +114,36 @@ class FrameCanvas(QWidget):
             self.update()
             self.drawing_changed.emit(bool(self.strokes))
 
+    def drawing(self):
+        strokes = []
+        for color, path in self.strokes:
+            points = [path.elementAt(index) for index in range(path.elementCount())]
+            strokes.append([color.name(), [[point.x, point.y] for point in points]])
+        return json.dumps(strokes, separators=(",", ":"))
+
     def jpeg(self):
         image = self.image.convertToFormat(QImage.Format.Format_RGB32)
         painter = QPainter(image)
         self.paint_strokes(painter)
         painter.end()
-        buffer = QBuffer()
-        if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(buffer, "JPEG", 95):
-            raise ValueError("Could not encode the annotated frame.")
-        return bytes(buffer.data())
+        return encode_image(image, "JPEG", 95)
+
+
+def encode_image(image, image_format, quality=-1):
+    buffer = QBuffer()
+    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(buffer, image_format, quality):
+        raise ValueError("Could not encode the annotated frame.")
+    return bytes(buffer.data())
 
 
 class AnnotationDialog(QDialog):
-    def __init__(self, image, timestamp, parent):
+    def __init__(self, image, timestamp, parent, *, note="", drawing="[]", editing=False):
         super().__init__(parent)
-        self.setWindowTitle(f"Annotate frame at {format_timestamp(timestamp)}")
+        title = "Edit annotation" if editing else "Annotate frame"
+        self.setWindowTitle(f"{title} at {format_timestamp(timestamp)}")
         self.resize(900, 640)
-        self.canvas = FrameCanvas(image)
-        self.note = QLineEdit()
+        self.canvas = FrameCanvas(image, drawing)
+        self.note = QLineEdit(note)
         self.note.setPlaceholderText("Optional note")
         self.note.setAccessibleName("Optional note")
 
@@ -145,7 +160,7 @@ class AnnotationDialog(QDialog):
             colors.addItem(label, QColor(color))
         colors.currentIndexChanged.connect(lambda _: setattr(self.canvas, "pen_color", colors.currentData()))
         undo = QPushButton("Undo stroke")
-        undo.setEnabled(False)
+        undo.setEnabled(bool(self.canvas.strokes))
         undo.clicked.connect(self.canvas.undo)
         pen_label = QLabel("Pen color")
         pen_label.setBuddy(colors)
@@ -159,8 +174,9 @@ class AnnotationDialog(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         save = buttons.button(QDialogButtonBox.StandardButton.Save)
-        save.setEnabled(False)
-        self.canvas.drawing_changed.connect(save.setEnabled)
+        save.setEnabled(editing)
+        if not editing:
+            self.canvas.drawing_changed.connect(save.setEnabled)
         self.canvas.drawing_changed.connect(undo.setEnabled)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -184,24 +200,28 @@ def capture_image(frame):
     return image
 
 
-def show_annotation(row, parent=None):
-    image = QImage.fromData(row["frame"])
+def edit_annotation(connection, row, parent=None):
+    base_image = row["base_image"] or row["frame"]
+    image = QImage.fromData(base_image)
     if image.isNull():
         raise ValueError("Could not open the saved annotation.")
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(f"Annotation at {format_timestamp(row['timestamp_ms'])}")
-    dialog.resize(900, 640)
-    layout = QVBoxLayout(dialog)
-    layout.addWidget(FrameCanvas(image, editable=False), 1)
-    if row["note"]:
-        note = QLabel(row["note"])
-        note.setTextFormat(Qt.TextFormat.PlainText)
-        note.setWordWrap(True)
-        layout.addWidget(note)
-    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-    buttons.rejected.connect(dialog.reject)
-    layout.addWidget(buttons)
+    original_drawing = row["drawing"] or "[]"
+    dialog = AnnotationDialog(
+        image, row["timestamp_ms"], parent, note=row["note"], drawing=original_drawing, editing=True
+    )
     try:
-        dialog.exec()
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return False
+        note = dialog.note.text().strip()
+        drawing = dialog.canvas.drawing()
+        if note == row["note"] and drawing == original_drawing:
+            return False
+        image = dialog.canvas.jpeg() if drawing != original_drawing else row["frame"]
     finally:
         dialog.deleteLater()
+    with connection:
+        update_annotation(
+            connection, row["bookmark_id"], note, image, base_image=base_image,
+            drawing=drawing, revision=row["revision"],
+        )
+    return True

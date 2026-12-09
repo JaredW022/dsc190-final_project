@@ -60,9 +60,11 @@ Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pau
 
 ### Draw on a frame
 
-In the review window, select **Annotate frame** to pause at the current timestamp. Choose **Freehand** to follow the pointer or **Straight line** to connect the start and end of a drag. Draw on the still, optionally add a note, and select **Save**. The annotation appears on the timeline and in the bookmark list. Select it and choose **View annotation**, or press **Enter** on its row in the terminal interface.
+In the review window, select **Annotate frame** to pause at the current timestamp. Choose **Freehand** to follow the pointer or **Straight line** to connect the start and end of a drag. Draw on the still, optionally add a note, and select **Save**. The annotation appears on the timeline and in the bookmark list.
 
-You can also open an annotation by bookmark ID or export it as a JPEG.
+Choose **Edit annotation** in the review window or press **Enter** on its row in the terminal to reopen the drawing. You can add strokes, undo saved strokes, and change the note. Saving updates the same bookmark. Marks in earlier annotations that were saved as flat JPEGs remain part of the image. You can edit their notes and add new strokes.
+
+You can also edit an annotation by bookmark ID or export it as a JPEG.
 
 ```powershell
 uv run --extra review practice-video annotation 1

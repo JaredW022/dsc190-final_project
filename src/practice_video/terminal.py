@@ -248,7 +248,7 @@ class LibraryApp(App[None]):
             heading = f"{media.format_timestamp(row['timestamp_ms'])}  {Path(row['path']).name}  [{row['activity']}]"
             message = Text.assemble((heading, "bold"), "\n", row["note"])
             if row["has_annotation"]:
-                message.append("\nEnter opens the annotated frame.")
+                message.append("\nEnter opens the annotation editor.")
         elif not self.recording_rows:
             message = Text("Press A to add a recording.")
         elif any(field.value.strip() for field in self.query(".filter").results(Input)):

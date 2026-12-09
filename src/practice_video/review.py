@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .annotation import AnnotationDialog, capture_image, show_annotation
-from .library import find_bookmarks, get_bookmark_frame, save_annotation, save_bookmark
+from .annotation import AnnotationDialog, capture_image, edit_annotation, encode_image
+from .library import find_bookmarks, get_annotation, save_annotation, save_bookmark
 from .media import format_timestamp
 
 
@@ -142,8 +142,8 @@ class ReviewWindow(QWidget):
         self.bookmark_button.setToolTip("Ctrl+B")
         self.annotate_button = QPushButton("Annotate frame")
         self.annotate_button.setEnabled(False)
-        self.view_annotation_button = QPushButton("View annotation")
-        self.view_annotation_button.setEnabled(False)
+        self.edit_annotation_button = QPushButton("Edit annotation")
+        self.edit_annotation_button.setEnabled(False)
 
         controls = QHBoxLayout()
         controls.addWidget(self.play_button)
@@ -165,7 +165,7 @@ class ReviewWindow(QWidget):
         bookmark_layout.setContentsMargins(8, 0, 0, 0)
         bookmark_layout.addWidget(QLabel("Bookmarks"))
         bookmark_layout.addWidget(self.bookmarks)
-        bookmark_layout.addWidget(self.view_annotation_button)
+        bookmark_layout.addWidget(self.edit_annotation_button)
 
         panes = QSplitter(Qt.Orientation.Horizontal)
         panes.addWidget(player_panel)
@@ -180,7 +180,7 @@ class ReviewWindow(QWidget):
         self.play_button.clicked.connect(self.toggle_play)
         self.bookmark_button.clicked.connect(self.add_bookmark)
         self.annotate_button.clicked.connect(self.annotate_frame)
-        self.view_annotation_button.clicked.connect(self.view_selected_annotation)
+        self.edit_annotation_button.clicked.connect(self.edit_selected_annotation)
         QShortcut("Space", self, self.toggle_play)
         QShortcut("Ctrl+B", self, self.add_bookmark)
         self.timeline.valueChanged.connect(self.seek)
@@ -282,11 +282,11 @@ class ReviewWindow(QWidget):
         self.seek(item.data(Qt.ItemDataRole.UserRole))
 
     def update_annotation_button(self, item, _previous):
-        self.view_annotation_button.setEnabled(
+        self.edit_annotation_button.setEnabled(
             item is not None and item.data(ANNOTATION_ID_ROLE) is not None
         )
 
-    def view_selected_annotation(self):
+    def edit_selected_annotation(self):
         item = self.bookmarks.currentItem()
         if item is not None and item.data(ANNOTATION_ID_ROLE) is not None:
             self.activate_bookmark(item)
@@ -298,10 +298,11 @@ class ReviewWindow(QWidget):
             return
         self.player.pause()
         try:
-            row = get_bookmark_frame(self.connection, bookmark_id)
-            if row is None or not row["has_annotation"]:
+            row = get_annotation(self.connection, bookmark_id)
+            if row is None:
                 raise ValueError("The saved annotation is unavailable.")
-            show_annotation(row, self)
+            if edit_annotation(self.connection, row, self):
+                self.load_bookmarks(bookmark_id)
         except (ValueError, sqlite3.Error) as error:
             QMessageBox.warning(self, "Could not open annotation", str(error))
 
@@ -315,12 +316,15 @@ class ReviewWindow(QWidget):
                 if dialog.exec() != QDialog.DialogCode.Accepted:
                     return
                 annotated_image = dialog.canvas.jpeg()
+                base_image = encode_image(image, "PNG")
+                drawing = dialog.canvas.drawing()
                 note = dialog.note.text().strip()
             finally:
                 dialog.deleteLater()
             with self.connection:
                 bookmark_id = save_annotation(
-                    self.connection, self.video_id, timestamp, note, annotated_image
+                    self.connection, self.video_id, timestamp, note, annotated_image,
+                    base_image=base_image, drawing=drawing,
                 )
         except (ValueError, sqlite3.Error) as error:
             QMessageBox.warning(self, "Could not save annotation", str(error))
@@ -354,6 +358,6 @@ def run_review(connection, video_id, path, *, play_from=None):
     app.exec()
 
 
-def run_annotation(row):
+def run_annotation(connection, row):
     app = QApplication([])
-    show_annotation(row)
+    edit_annotation(connection, row)

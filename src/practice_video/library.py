@@ -22,6 +22,13 @@ CREATE TABLE IF NOT EXISTS annotations (
     image BLOB NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS annotation_layers (
+    bookmark_id INTEGER PRIMARY KEY REFERENCES annotations(bookmark_id) ON DELETE CASCADE,
+    base_image BLOB NOT NULL,
+    drawing TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE INDEX IF NOT EXISTS bookmarks_by_video
     ON bookmarks (video_id, timestamp_ms);
 """
@@ -74,13 +81,55 @@ def save_bookmark(connection, video_id, timestamp_ms, note, frame=None):
     return cursor.lastrowid
 
 
-def save_annotation(connection, video_id, timestamp_ms, note, image):
+def save_annotation(connection, video_id, timestamp_ms, note, image, *, base_image, drawing):
     bookmark_id = save_bookmark(connection, video_id, timestamp_ms, note)
     connection.execute(
         "INSERT INTO annotations (bookmark_id, image) VALUES (?, ?)",
         (bookmark_id, image),
     )
+    insert_annotation_layers(connection, bookmark_id, base_image, drawing)
     return bookmark_id
+
+
+def insert_annotation_layers(connection, bookmark_id, base_image, drawing):
+    return connection.execute(
+        """
+        INSERT INTO annotation_layers (bookmark_id, base_image, drawing) VALUES (?, ?, ?)
+        ON CONFLICT(bookmark_id) DO NOTHING
+        """,
+        (bookmark_id, base_image, drawing),
+    )
+
+
+def get_annotation(connection, bookmark_id):
+    return connection.execute(
+        """
+        SELECT a.bookmark_id, b.timestamp_ms, b.note, a.image AS frame,
+               l.base_image, l.drawing, l.revision
+        FROM annotations AS a JOIN bookmarks AS b ON b.id = a.bookmark_id
+        LEFT JOIN annotation_layers AS l ON l.bookmark_id = a.bookmark_id
+        WHERE a.bookmark_id = ?
+        """,
+        (bookmark_id,),
+    ).fetchone()
+
+
+def update_annotation(connection, bookmark_id, note, image, *, base_image, drawing, revision):
+    if revision is None:
+        cursor = insert_annotation_layers(connection, bookmark_id, base_image, drawing)
+    else:
+        cursor = connection.execute(
+            """
+            UPDATE annotation_layers SET drawing = ?, revision = revision + 1
+            WHERE bookmark_id = ? AND revision = ?
+            """,
+            (drawing, bookmark_id, revision),
+        )
+    if not cursor.rowcount:
+        raise ValueError("This annotation changed in another window. Reopen it to edit the latest version.")
+
+    connection.execute("UPDATE annotations SET image = ? WHERE bookmark_id = ?", (image, bookmark_id))
+    connection.execute("UPDATE bookmarks SET note = ? WHERE id = ?", (note, bookmark_id))
 
 
 def get_bookmark_frame(connection, bookmark_id):

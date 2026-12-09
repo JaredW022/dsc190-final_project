@@ -6,6 +6,7 @@ from pathlib import Path
 from . import media
 from .library import (
     find_bookmarks,
+    get_annotation,
     get_bookmark_frame,
     list_videos,
     open_library,
@@ -132,13 +133,13 @@ def review(connection, args):
     load_review().run_review(connection, args.video, path, play_from=args.play_from)
 
 
-def view_annotation(connection, args):
-    row = get_bookmark_frame(connection, args.bookmark)
+def edit_annotation(connection, args):
+    row = get_annotation(connection, args.bookmark)
     if row is None:
-        raise ValueError(f"No bookmark with ID {args.bookmark}.")
-    if not row["has_annotation"]:
+        if get_bookmark_frame(connection, args.bookmark) is None:
+            raise ValueError(f"No bookmark with ID {args.bookmark}.")
         raise ValueError(f"Bookmark {args.bookmark} has no annotation.")
-    load_review().run_annotation(row)
+    load_review().run_annotation(connection, row)
 
 
 def terminal_interface(connection, args):
@@ -243,9 +244,9 @@ def make_parser():
             help="hide the elapsed time on the video",
         )
 
-    annotation = commands.add_parser("annotation", help="view a saved frame annotation")
+    annotation = commands.add_parser("annotation", help="edit a saved frame annotation")
     annotation.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)
-    annotation.set_defaults(handler=view_annotation)
+    annotation.set_defaults(handler=edit_annotation)
 
     frame = commands.add_parser("frame", help="export a saved still frame or annotation as a JPEG")
     frame.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)
