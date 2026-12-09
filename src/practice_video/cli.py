@@ -1,0 +1,178 @@
+import argparse
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+from .library import find_bookmarks, list_videos, open_library
+
+
+TIMESTAMP = re.compile(
+    r"(?:[0-9]{1,9}|[0-9]{1,9}:[0-5][0-9]|[0-9]{1,9}:[0-5][0-9]:[0-5][0-9])"
+    r"(?:\.[0-9]{1,3})?"
+)
+
+
+def parse_timestamp(value):
+    if not TIMESTAMP.fullmatch(value):
+        raise argparse.ArgumentTypeError("use seconds, M:SS, or H:MM:SS, with optional milliseconds")
+    whole, _, fraction = value.partition(".")
+    seconds = 0
+    for part in whole.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds * 1000 + int(fraction.ljust(3, "0"))
+
+
+def format_timestamp(timestamp_ms):
+    seconds, fraction = divmod(timestamp_ms, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    stamp = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+    return f"{stamp}.{fraction:03}".rstrip("0") if fraction else stamp
+
+
+def nonempty(value):
+    value = value.strip()
+    if not value:
+        raise argparse.ArgumentTypeError("enter a non-empty value")
+    return value
+
+
+def record_id(value):
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("enter a positive integer ID") from error
+    if not 0 < number <= 2**63 - 1:
+        raise argparse.ArgumentTypeError("enter a positive integer ID within the SQLite range")
+    return number
+
+
+def require_file(path):
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise ValueError(f"Video file not found: {path}")
+    return path
+
+
+def add_video(connection, args):
+    path = str(require_file(args.path))
+    cursor = connection.execute(
+        "INSERT INTO videos (path, activity) VALUES (?, ?) ON CONFLICT(path) DO NOTHING",
+        (path, args.activity),
+    )
+    if cursor.rowcount:
+        print(f"Added video {cursor.lastrowid} [{args.activity}]: {path}")
+        return
+
+    existing = connection.execute(
+        "SELECT id, activity FROM videos WHERE path = ?", (path,)
+    ).fetchone()
+    if existing["activity"].casefold() != args.activity.casefold():
+        raise ValueError(f"Video {existing['id']} is already registered under {existing['activity']}.")
+    print(f"Already registered as video {existing['id']}: {path}")
+
+
+def get_video(connection, video_id):
+    row = connection.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"No video with ID {video_id}. Run 'practice-video videos' to list IDs.")
+    return row
+
+
+def show_videos(connection, args):
+    activity = args.activity.casefold() if args.activity else None
+    rows = list_videos(connection, activity).fetchall()
+    if not rows:
+        print("No matching videos.")
+    for row in rows:
+        print(f"Video {row['id']} [{row['activity']}]: {row['path']}")
+
+
+def mark(connection, args):
+    get_video(connection, args.video)
+    cursor = connection.execute(
+        "INSERT INTO bookmarks (video_id, timestamp_ms, note) VALUES (?, ?, ?)",
+        (args.video, args.timestamp, args.note),
+    )
+    print(f"Saved bookmark {cursor.lastrowid} at {format_timestamp(args.timestamp)}.")
+
+
+def show_bookmarks(rows):
+    found = False
+    for row in rows:
+        found = True
+        print(
+            f"Bookmark {row['id']} | Video {row['video_id']} [{row['activity']}] | "
+            f"{Path(row['path']).name} | {format_timestamp(row['timestamp_ms'])}"
+        )
+        print(f"  {row['note']}")
+    if not found:
+        print("No matching bookmarks.")
+
+
+def notes(connection, args):
+    if args.video is not None:
+        get_video(connection, args.video)
+    show_bookmarks(find_bookmarks(connection, video_id=args.video))
+
+
+def search(connection, args):
+    if args.text is None and args.activity is None:
+        raise ValueError("Enter note text, --activity, or both.")
+    activity = args.activity.casefold() if args.activity else None
+    text = args.text.casefold() if args.text else None
+    show_bookmarks(find_bookmarks(connection, activity=activity, text=text))
+
+
+def make_parser():
+    parser = argparse.ArgumentParser(
+        prog="practice-video", description="Bookmark and search moments in local practice videos."
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=Path("~/.practice-video/library.sqlite3"),
+        help="library file (default: ~/.practice-video/library.sqlite3)",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    add = commands.add_parser("add", help="register a local video")
+    add.add_argument("path", type=Path)
+    add.add_argument("--activity", required=True, type=nonempty)
+    add.set_defaults(handler=add_video)
+
+    videos = commands.add_parser("videos", help="list videos and their IDs")
+    videos.add_argument("--activity", type=nonempty)
+    videos.set_defaults(handler=show_videos)
+
+    bookmark = commands.add_parser("mark", help="save a note at a timestamp")
+    bookmark.add_argument("video", metavar="VIDEO_ID", type=record_id)
+    bookmark.add_argument("timestamp", type=parse_timestamp, help="seconds, M:SS, or H:MM:SS")
+    bookmark.add_argument("note", type=nonempty)
+    bookmark.set_defaults(handler=mark)
+
+    listing = commands.add_parser("notes", help="list bookmarks")
+    listing.add_argument("--video", metavar="VIDEO_ID", type=record_id)
+    listing.set_defaults(handler=notes)
+
+    lookup = commands.add_parser("search", help="search bookmarks across videos")
+    lookup.add_argument("text", nargs="?", type=nonempty)
+    lookup.add_argument("--activity", type=nonempty)
+    lookup.set_defaults(handler=search)
+    return parser
+
+
+def main(argv=None):
+    args = make_parser().parse_args(argv)
+    try:
+        with open_library(args.db) as connection:
+            args.handler(connection, args)
+    except (OSError, ValueError, sqlite3.Error) as error:
+        print(f"practice-video: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

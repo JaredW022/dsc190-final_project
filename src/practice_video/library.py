@@ -1,0 +1,60 @@
+import sqlite3
+from contextlib import closing, contextmanager
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS videos (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    activity TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bookmarks (
+    id INTEGER PRIMARY KEY,
+    video_id INTEGER NOT NULL REFERENCES videos(id),
+    timestamp_ms INTEGER NOT NULL CHECK (timestamp_ms >= 0),
+    note TEXT NOT NULL,
+    frame BLOB
+);
+
+CREATE INDEX IF NOT EXISTS bookmarks_by_video
+    ON bookmarks (video_id, timestamp_ms);
+"""
+
+
+@contextmanager
+def open_library(path):
+    path = path.expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.create_function("casefold", 1, str.casefold, deterministic=True)
+        connection.executescript(SCHEMA)
+        yield connection
+
+
+def list_videos(connection, activity):
+    return connection.execute(
+        """
+        SELECT id, path, activity FROM videos
+        WHERE (? IS NULL OR casefold(activity) = ?)
+        ORDER BY id
+        """,
+        (activity, activity),
+    )
+
+
+def find_bookmarks(connection, *, video_id=None, activity=None, text=None):
+    return connection.execute(
+        """
+        SELECT b.id, b.video_id, b.timestamp_ms, b.note,
+               b.frame IS NOT NULL AS has_frame, v.path, v.activity
+        FROM bookmarks AS b JOIN videos AS v ON v.id = b.video_id
+        WHERE (? IS NULL OR b.video_id = ?)
+          AND (? IS NULL OR casefold(v.activity) = ?)
+          AND (? IS NULL OR instr(casefold(b.note), ?) > 0)
+        ORDER BY b.video_id, b.timestamp_ms, b.id
+        """,
+        (video_id, video_id, activity, activity, text, text),
+    )
