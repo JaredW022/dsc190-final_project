@@ -8,6 +8,7 @@ dependencies = []
 
 [project.optional-dependencies]
 review = ["PySide6-Addons>=6.8,<7; python_version < '3.16'"]
+tui = ["textual>=8.2.8,<9; python_version < '4.0'"]
 
 [project.scripts]
 practice-video = "practice_video.cli:main"

@@ -1,0 +1,281 @@
+import sqlite3
+from pathlib import Path
+
+from rich.text import Text
+from textual import on
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Header, Input, OptionList, Static
+from textual.widgets.option_list import Option
+
+from . import media
+from .library import find_bookmarks, list_videos, register_video, save_bookmark
+
+
+class EntryDialog(ModalScreen[int | None]):
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+
+    def __init__(self, heading, first_label, second_label, save_entry):
+        super().__init__()
+        self.heading = heading
+        self.first_label = first_label
+        self.second_label = second_label
+        self.save_entry = save_entry
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="entry-dialog"):
+            yield Static(self.heading, classes="panel-title", markup=False)
+            yield Static(self.first_label, markup=False)
+            yield Input(id="entry-first")
+            yield Static(self.second_label, markup=False)
+            yield Input(id="entry-second")
+            yield Static("", id="entry-error", markup=False)
+            with Horizontal(id="entry-actions"):
+                yield Button("Save", id="entry-save", variant="primary")
+                yield Button("Cancel", id="entry-cancel")
+
+    @on(Input.Submitted, "#entry-first")
+    def focus_second(self):
+        self.query_one("#entry-second").focus()
+
+    @on(Input.Submitted, "#entry-second")
+    @on(Button.Pressed, "#entry-save")
+    def submit(self):
+        first = self.query_one("#entry-first", Input).value.strip()
+        second = self.query_one("#entry-second", Input).value.strip()
+        try:
+            if not first or not second:
+                raise ValueError("Fill in both fields.")
+            entry_id = self.save_entry(first, second)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self.query_one("#entry-error", Static).update(str(error))
+            return
+        self.dismiss(entry_id)
+
+    @on(Button.Pressed, "#entry-cancel")
+    def cancel(self):
+        self.dismiss()
+
+
+class LibraryApp(App[None]):
+    TITLE = "Practice video"
+    ENABLE_COMMAND_PALETTE = False
+    BINDINGS = [
+        ("a", "add_recording", "Add recording"),
+        ("m", "mark", "Bookmark"),
+        ("w", "watch", "Watch"),
+        ("r", "replay", "Replay"),
+        ("slash", "focus_search", "Search"),
+        ("escape", "clear_search", "Clear"),
+        ("q", "quit", "Quit"),
+    ]
+
+    CSS = """
+    Screen { background: #101926; color: #e8effa; }
+    Header, Footer { background: #17283c; color: #e8effa; }
+    #filters { height: 3; padding: 0 1; margin: 1 0; }
+    #note-search { width: 2fr; margin-right: 1; }
+    #activity-filter { width: 1fr; }
+    #library { height: 1fr; padding: 0 1; }
+    .panel { height: 1fr; border: round #344960; background: #152236; padding: 0 1; }
+    .panel:focus-within { border: round #65cbd4; }
+    #recordings-panel { width: 36%; margin-right: 1; }
+    #bookmarks-panel { width: 1fr; }
+    .panel-title { text-style: bold; color: #9fe1eb; height: auto; margin-bottom: 1; }
+    OptionList { height: 1fr; background: #152236; border: none; padding: 0; }
+    OptionList > .option-list--option-highlighted { background: #27556b; color: #ffffff; }
+    #note-details {
+        height: 5; margin: 1 1 0 1; padding: 0 1; background: #17283c;
+        border: round #344960;
+    }
+    #note-text { height: auto; }
+    EntryDialog { align: center middle; background: #101926 70%; }
+    #entry-dialog {
+        width: 64; max-width: 95%; height: auto; padding: 1 2;
+        border: round #65cbd4; background: #152236;
+    }
+    #entry-error { color: #ffaaaa; min-height: 1; height: auto; }
+    #entry-actions { height: 3; }
+    #entry-actions Button { margin-right: 1; }
+    """
+
+    def __init__(self, connection):
+        super().__init__()
+        self.connection = connection
+        self.recording_rows = []
+        self.bookmark_rows = []
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with Horizontal(id="filters"):
+            yield Input(placeholder="Search notes across recordings", id="note-search", classes="filter")
+            yield Input(placeholder="Activity filter", id="activity-filter", classes="filter")
+        with Horizontal(id="library"):
+            with Vertical(id="recordings-panel", classes="panel"):
+                yield Static("Recordings", classes="panel-title")
+                yield OptionList(id="recordings")
+            with Vertical(id="bookmarks-panel", classes="panel"):
+                yield Static("Bookmarks", id="bookmarks-heading", classes="panel-title")
+                yield OptionList(id="bookmarks")
+        with VerticalScroll(id="note-details"):
+            yield Static(id="note-text", markup=False)
+        yield Footer()
+
+    def on_mount(self):
+        self.load_recordings()
+        self.query_one("#recordings").focus()
+
+    def selected_recording(self):
+        index = self.query_one("#recordings", OptionList).highlighted
+        return self.recording_rows[index] if index is not None else None
+
+    def selected_bookmark(self):
+        index = self.query_one("#bookmarks", OptionList).highlighted
+        return self.bookmark_rows[index] if index is not None else None
+
+    def load_recordings(self, selected_id=None):
+        self.recording_rows = list_videos(self.connection, None).fetchall()
+        recordings = self.query_one("#recordings", OptionList)
+        recordings.set_options(
+            Option(
+                Text.assemble(
+                    (Path(row["path"]).name, "bold"),
+                    ("\n" + row["activity"], "dim"),
+                    overflow="ellipsis",
+                    no_wrap=True,
+                ),
+                id=str(row["id"]),
+            )
+            for row in self.recording_rows
+        )
+        recordings.highlighted = next(
+            (index for index, row in enumerate(self.recording_rows) if row["id"] == selected_id),
+            0 if self.recording_rows else None,
+        )
+        self.load_bookmarks()
+
+    def load_bookmarks(self, selected_id=None):
+        note = self.query_one("#note-search", Input).value.strip().casefold() or None
+        activity = self.query_one("#activity-filter", Input).value.strip().casefold() or None
+        recording = self.selected_recording()
+        self.bookmark_rows = []
+        if note or activity or recording is not None:
+            self.bookmark_rows = find_bookmarks(
+                self.connection,
+                video_id=None if note or activity else recording["id"],
+                activity=activity,
+                text=note,
+            ).fetchall()
+
+        heading = self.query_one("#bookmarks-heading", Static)
+        heading.update("Search results" if note or activity else "Bookmarks")
+        bookmarks = self.query_one("#bookmarks", OptionList)
+        bookmarks.set_options(
+            Option(
+                Text.assemble(
+                    (media.format_timestamp(row["timestamp_ms"]), "bold cyan"),
+                    ("  " + Path(row["path"]).name, "dim"),
+                    "\n" + " ".join(row["note"].split()),
+                    overflow="ellipsis",
+                    no_wrap=True,
+                ),
+                id=str(row["id"]),
+            )
+            for row in self.bookmark_rows
+        )
+        bookmarks.highlighted = next(
+            (index for index, row in enumerate(self.bookmark_rows) if row["id"] == selected_id),
+            0 if self.bookmark_rows else None,
+        )
+        self.show_note()
+
+    @on(OptionList.OptionHighlighted, "#recordings")
+    @on(Input.Changed, ".filter")
+    def filter_bookmarks(self):
+        self.load_bookmarks()
+
+    @on(OptionList.OptionSelected, "#recordings")
+    @on(Input.Submitted, ".filter")
+    def focus_bookmarks(self):
+        self.query_one("#bookmarks").focus()
+
+    @on(OptionList.OptionHighlighted, "#bookmarks")
+    def show_note(self):
+        row = self.selected_bookmark()
+        details = self.query_one("#note-details", VerticalScroll)
+        if row is not None:
+            heading = f"{media.format_timestamp(row['timestamp_ms'])}  {Path(row['path']).name}  [{row['activity']}]"
+            message = Text.assemble((heading, "bold"), "\n", row["note"])
+        elif not self.recording_rows:
+            message = Text("Press A to add a recording.")
+        elif any(field.value.strip() for field in self.query(".filter").results(Input)):
+            message = Text("No matches. Press Esc to clear the filters.")
+        else:
+            message = Text("No bookmarks to show. Press M to add one to the selected recording.")
+        self.query_one("#note-text", Static).update(message)
+        details.scroll_home(animate=False)
+
+    def action_focus_search(self):
+        self.query_one("#note-search").focus()
+
+    def action_clear_search(self):
+        self.query_one("#note-search", Input).value = ""
+        self.query_one("#activity-filter", Input).value = ""
+        self.query_one("#recordings").focus()
+
+    def action_add_recording(self):
+        def save(path, activity):
+            if path.startswith('"') and path.endswith('"'):
+                path = path[1:-1]
+            path = media.require_file(Path(path))
+            with self.connection:
+                video_id, _ = register_video(self.connection, path, activity)
+            return video_id
+
+        def saved(video_id):
+            if video_id is not None:
+                self.load_recordings(video_id)
+                self.notify("Recording available in the library.")
+
+        self.push_screen(EntryDialog("Add recording", "File path", "Activity", save), saved)
+
+    def action_mark(self):
+        recording = self.selected_recording()
+        if recording is None:
+            self.notify("Add a recording first.", severity="warning")
+            return
+
+        def save(timestamp, note):
+            timestamp_ms = media.parse_timestamp(timestamp)
+            with self.connection:
+                return save_bookmark(self.connection, recording["id"], timestamp_ms, note)
+
+        def saved(bookmark_id):
+            if bookmark_id is not None:
+                self.load_bookmarks(bookmark_id)
+                self.notify("Bookmark saved.")
+
+        name = Path(recording["path"]).name
+        self.push_screen(
+            EntryDialog(f"Add bookmark · {name}", "Timestamp (e.g. 0:18)", "Note", save),
+            saved,
+        )
+
+    def play_recording(self, row, timestamp_ms=0):
+        try:
+            path = media.require_file(Path(row["path"]))
+            media.play(path, timestamp_ms, background=True)
+        except (OSError, ValueError) as error:
+            self.notify(str(error), severity="error", markup=False)
+
+    def action_watch(self):
+        row = self.selected_recording()
+        if row is not None:
+            self.play_recording(row)
+
+    @on(OptionList.OptionSelected, "#bookmarks")
+    def action_replay(self):
+        row = self.selected_bookmark()
+        if row is not None:
+            self.play_recording(row, row["timestamp_ms"])

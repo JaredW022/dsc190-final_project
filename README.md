@@ -22,6 +22,14 @@ Timestamps accept seconds, `M:SS`, or `H:MM:SS`, with up to three fractional dig
 
 The default database is `~/.practice-video/library.sqlite3`. To test with a separate library, put `--db PATH` before the subcommand on every invocation.
 
+### Interactive terminal library
+
+```powershell
+uv run --extra tui practice-video tui
+```
+
+Use **Tab** to switch between the lists and search fields, and the **arrow keys** to browse. Press **A** to add a recording, **M** to bookmark the selected recording, **W** to watch it, and **Enter** on a bookmark to replay it in `ffplay`. The search fields match notes across recordings by text or activity. Press **Esc** to return to the selected recording's bookmarks. The terminal interface shares the library with the CLI and review window.
+
 ### Watch, replay, and capture still frames
 
 Install [FFmpeg](https://ffmpeg.org/download.html) with `ffplay` and make the executables available on your `PATH`. On Windows, the [Essentials build](https://www.gyan.dev/ffmpeg/builds/#release-builds) includes the player and its `drawtext` filter. The catalog and search commands work without FFmpeg.

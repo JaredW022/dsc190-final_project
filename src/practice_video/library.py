@@ -45,6 +45,22 @@ def list_videos(connection, activity):
     )
 
 
+def register_video(connection, path, activity):
+    cursor = connection.execute(
+        "INSERT INTO videos (path, activity) VALUES (?, ?) ON CONFLICT(path) DO NOTHING",
+        (str(path), activity),
+    )
+    if cursor.rowcount:
+        return cursor.lastrowid, True
+
+    existing = connection.execute(
+        "SELECT id, activity FROM videos WHERE path = ?", (str(path),)
+    ).fetchone()
+    if existing["activity"].casefold() != activity.casefold():
+        raise ValueError(f"Video {existing['id']} is already registered under {existing['activity']}.")
+    return existing["id"], False
+
+
 def save_bookmark(connection, video_id, timestamp_ms, note, frame=None):
     cursor = connection.execute(
         "INSERT INTO bookmarks (video_id, timestamp_ms, note, frame) VALUES (?, ?, ?, ?)",

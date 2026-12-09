@@ -1,10 +1,34 @@
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+TIMESTAMP = re.compile(
+    r"(?:[0-9]{1,9}|[0-9]{1,9}:[0-5][0-9]|[0-9]{1,9}:[0-5][0-9]:[0-5][0-9])"
+    r"(?:\.[0-9]{1,3})?"
+)
+
+
+def parse_timestamp(value):
+    if not TIMESTAMP.fullmatch(value):
+        raise ValueError("use seconds, M:SS, or H:MM:SS, with optional milliseconds")
+    whole, _, fraction = value.partition(".")
+    seconds = 0
+    for part in whole.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds * 1000 + int(fraction.ljust(3, "0"))
+
+
+def require_file(path):
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise ValueError(f"Video file not found: {path}")
+    return path
 
 
 def require_tool(name):

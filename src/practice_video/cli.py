@@ -1,28 +1,18 @@
 import argparse
-import re
 import sqlite3
 import sys
 from pathlib import Path
 
 from . import media
-from .library import find_bookmarks, list_videos, open_library, save_bookmark
-from .media import format_timestamp
-
-
-TIMESTAMP = re.compile(
-    r"(?:[0-9]{1,9}|[0-9]{1,9}:[0-5][0-9]|[0-9]{1,9}:[0-5][0-9]:[0-5][0-9])"
-    r"(?:\.[0-9]{1,3})?"
-)
+from .library import find_bookmarks, list_videos, open_library, register_video, save_bookmark
+from .media import format_timestamp, require_file
 
 
 def parse_timestamp(value):
-    if not TIMESTAMP.fullmatch(value):
-        raise argparse.ArgumentTypeError("use seconds, M:SS, or H:MM:SS, with optional milliseconds")
-    whole, _, fraction = value.partition(".")
-    seconds = 0
-    for part in whole.split(":"):
-        seconds = seconds * 60 + int(part)
-    return seconds * 1000 + int(fraction.ljust(3, "0"))
+    try:
+        return media.parse_timestamp(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def nonempty(value):
@@ -42,29 +32,13 @@ def record_id(value):
     return number
 
 
-def require_file(path):
-    path = path.expanduser().resolve()
-    if not path.is_file():
-        raise ValueError(f"Video file not found: {path}")
-    return path
-
-
 def add_video(connection, args):
-    path = str(require_file(args.path))
-    cursor = connection.execute(
-        "INSERT INTO videos (path, activity) VALUES (?, ?) ON CONFLICT(path) DO NOTHING",
-        (path, args.activity),
-    )
-    if cursor.rowcount:
-        print(f"Added video {cursor.lastrowid} [{args.activity}]: {path}")
-        return
-
-    existing = connection.execute(
-        "SELECT id, activity FROM videos WHERE path = ?", (path,)
-    ).fetchone()
-    if existing["activity"].casefold() != args.activity.casefold():
-        raise ValueError(f"Video {existing['id']} is already registered under {existing['activity']}.")
-    print(f"Already registered as video {existing['id']}: {path}")
+    path = require_file(args.path)
+    video_id, created = register_video(connection, path, args.activity)
+    if created:
+        print(f"Added video {video_id} [{args.activity}]: {path}")
+    else:
+        print(f"Already registered as video {video_id}: {path}")
 
 
 def get_video(connection, video_id):
@@ -142,6 +116,18 @@ def review(connection, args):
     run_review(connection, args.video, path)
 
 
+def terminal_interface(connection, _args):
+    try:
+        from .terminal import LibraryApp
+    except ModuleNotFoundError as error:
+        if error.name not in {"textual", "rich"}:
+            raise
+        raise ValueError(
+            "The terminal interface needs Textual. Run 'uv run --extra tui practice-video tui'."
+        ) from error
+    LibraryApp(connection).run()
+
+
 def replay(connection, args):
     row = connection.execute(
         """
@@ -208,6 +194,9 @@ def make_parser():
     lookup.add_argument("text", nargs="?", type=nonempty)
     lookup.add_argument("--activity", type=nonempty)
     lookup.set_defaults(handler=search)
+
+    terminal = commands.add_parser("tui", help="browse and write bookmarks in the terminal")
+    terminal.set_defaults(handler=terminal_interface)
 
     viewer = commands.add_parser("watch", help="open a recording while keeping the terminal available")
     viewer.add_argument("video", metavar="VIDEO_ID", type=record_id)
