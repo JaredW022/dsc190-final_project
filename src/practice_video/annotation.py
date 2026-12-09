@@ -9,12 +9,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from .library import update_annotation
+from .library import delete_annotation, update_annotation
 from .media import format_timestamp
 
 
@@ -154,6 +155,8 @@ def encode_image(image, image_format, quality=-1):
 
 
 class AnnotationDialog(QDialog):
+    DELETE_REQUESTED = 2
+
     def __init__(self, image, timestamp, parent, *, note="", drawing="[]", editing=False):
         super().__init__(parent)
         title = "Edit annotation" if editing else "Annotate frame"
@@ -196,7 +199,10 @@ class AnnotationDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         save = buttons.button(QDialogButtonBox.StandardButton.Save)
         save.setEnabled(editing)
-        if not editing:
+        if editing:
+            delete = buttons.addButton("Delete annotation", QDialogButtonBox.ButtonRole.DestructiveRole)
+            delete.clicked.connect(self.confirm_delete)
+        else:
             self.canvas.drawing_changed.connect(save.setEnabled)
         self.canvas.drawing_changed.connect(undo.setEnabled)
         buttons.accepted.connect(self.accept)
@@ -207,6 +213,15 @@ class AnnotationDialog(QDialog):
         layout.addLayout(tools)
         layout.addWidget(self.note)
         layout.addWidget(buttons)
+
+    def confirm_delete(self):
+        buttons = QMessageBox.StandardButton
+        choice = QMessageBox.question(
+            self, "Delete annotation?", "Remove this bookmark and its saved drawing?",
+            buttons.Yes | buttons.No, buttons.No,
+        )
+        if choice == buttons.Yes:
+            self.done(self.DELETE_REQUESTED)
 
 
 def capture_image(frame):
@@ -231,7 +246,12 @@ def edit_annotation(connection, row, parent=None):
         image, row["timestamp_ms"], parent, note=row["note"], drawing=original_drawing, editing=True
     )
     try:
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        result = dialog.exec()
+        if result == AnnotationDialog.DELETE_REQUESTED:
+            with connection:
+                delete_annotation(connection, row["bookmark_id"], row["revision"])
+            return True
+        if result != QDialog.DialogCode.Accepted:
             return False
         note = dialog.note.text().strip()
         drawing = dialog.canvas.drawing()

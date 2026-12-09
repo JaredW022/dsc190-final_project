@@ -62,7 +62,7 @@ Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pau
 
 In the review window, select **Annotate frame** to pause at the current timestamp. Choose **Freehand** to follow the pointer, **Straight line** to connect the ends of a drag, or **Eraser** to remove editable ink. **Undo stroke** also reverses erasing. Draw on the still, optionally add a note, and select **Save**. The annotation appears on the timeline and in the bookmark list.
 
-Choose **Edit annotation** in the review window or press **Enter** on its row in the terminal to reopen the drawing. You can add strokes, undo saved strokes, and change the note. Saving updates the same bookmark. Marks in earlier annotations that were saved as flat JPEGs remain part of the image. You can edit their notes and add new strokes.
+Choose **Edit annotation** in the review window or press **Enter** on its row in the terminal to reopen the drawing. You can add strokes, undo saved strokes, and change the note. Saving updates the same bookmark. Choose **Delete annotation** and confirm to remove the bookmark and its drawing. Marks in earlier annotations that were saved as flat JPEGs remain part of the image. You can edit their notes, add new strokes, or delete the annotation.
 
 You can also edit an annotation by bookmark ID or export it as a JPEG.
 

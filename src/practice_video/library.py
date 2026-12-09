@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS annotation_layers (
     revision INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS deleted_bookmark_ids (
+    id INTEGER PRIMARY KEY
+);
+
 CREATE INDEX IF NOT EXISTS bookmarks_by_video
     ON bookmarks (video_id, timestamp_ms);
 """
@@ -75,7 +79,16 @@ def register_video(connection, path, activity):
 
 def save_bookmark(connection, video_id, timestamp_ms, note, frame=None):
     cursor = connection.execute(
-        "INSERT INTO bookmarks (video_id, timestamp_ms, note, frame) VALUES (?, ?, ?, ?)",
+        """
+        INSERT INTO bookmarks (id, video_id, timestamp_ms, note, frame)
+        VALUES (
+            1 + max(
+                coalesce((SELECT max(id) FROM bookmarks), 0),
+                coalesce((SELECT max(id) FROM deleted_bookmark_ids), 0)
+            ),
+            ?, ?, ?, ?
+        )
+        """,
         (video_id, timestamp_ms, note, frame),
     )
     return cursor.lastrowid
@@ -130,6 +143,24 @@ def update_annotation(connection, bookmark_id, note, image, *, base_image, drawi
 
     connection.execute("UPDATE annotations SET image = ? WHERE bookmark_id = ?", (image, bookmark_id))
     connection.execute("UPDATE bookmarks SET note = ? WHERE id = ?", (note, bookmark_id))
+
+
+def delete_annotation(connection, bookmark_id, revision):
+    cursor = connection.execute(
+        """
+        DELETE FROM bookmarks
+        WHERE id = ? AND EXISTS (
+            SELECT 1 FROM annotations AS a
+            LEFT JOIN annotation_layers AS l ON l.bookmark_id = a.bookmark_id
+            WHERE a.bookmark_id = bookmarks.id AND l.revision IS ?
+        )
+        """,
+        (bookmark_id, revision),
+    )
+    if not cursor.rowcount:
+        raise ValueError("This annotation is unavailable or has changed. Reopen it before deleting.")
+    # Keep old links from resolving to a new bookmark if the last bookmark is deleted.
+    connection.execute("INSERT INTO deleted_bookmark_ids (id) VALUES (?)", (bookmark_id,))
 
 
 def get_bookmark_frame(connection, bookmark_id):
