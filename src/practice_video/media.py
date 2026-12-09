@@ -19,6 +19,14 @@ def seek_time(timestamp_ms):
     return f"{seconds}.{milliseconds:03}"
 
 
+def format_timestamp(timestamp_ms):
+    seconds, fraction = divmod(timestamp_ms, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    stamp = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+    return f"{stamp}.{fraction:03}".rstrip("0") if fraction else stamp
+
+
 def capture_frame(path, timestamp_ms):
     result = subprocess.run(
         [

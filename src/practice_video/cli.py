@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 
 from . import media
-from .library import find_bookmarks, list_videos, open_library
+from .library import find_bookmarks, list_videos, open_library, save_bookmark
+from .media import format_timestamp
 
 
 TIMESTAMP = re.compile(
@@ -22,14 +23,6 @@ def parse_timestamp(value):
     for part in whole.split(":"):
         seconds = seconds * 60 + int(part)
     return seconds * 1000 + int(fraction.ljust(3, "0"))
-
-
-def format_timestamp(timestamp_ms):
-    seconds, fraction = divmod(timestamp_ms, 1000)
-    minutes, seconds = divmod(seconds, 60)
-    hours, minutes = divmod(minutes, 60)
-    stamp = f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
-    return f"{stamp}.{fraction:03}".rstrip("0") if fraction else stamp
 
 
 def nonempty(value):
@@ -95,11 +88,8 @@ def mark(connection, args):
     frame = None
     if args.frame:
         frame = media.capture_frame(require_file(Path(video["path"])), args.timestamp)
-    cursor = connection.execute(
-        "INSERT INTO bookmarks (video_id, timestamp_ms, note, frame) VALUES (?, ?, ?, ?)",
-        (args.video, args.timestamp, args.note, frame),
-    )
-    print(f"Saved bookmark {cursor.lastrowid} at {format_timestamp(args.timestamp)}.")
+    bookmark_id = save_bookmark(connection, args.video, args.timestamp, args.note, frame)
+    print(f"Saved bookmark {bookmark_id} at {format_timestamp(args.timestamp)}.")
 
 
 def show_bookmarks(rows):
@@ -135,6 +125,21 @@ def watch(connection, args):
     path = require_file(Path(video["path"]))
     media.play(path, show_timestamp=args.show_timestamp, background=True)
     print(f"Opened {path.name}. Press Space in the player to pause.")
+
+
+def review(connection, args):
+    video = get_video(connection, args.video)
+    path = require_file(Path(video["path"]))
+    try:
+        from .review import run_review
+    except ModuleNotFoundError as error:
+        if error.name != "PySide6":
+            raise
+        raise ValueError(
+            "The review window needs PySide6. Run this command with 'uv run --extra review' "
+            "using Python 3.11 through 3.15."
+        ) from error
+    run_review(connection, args.video, path)
 
 
 def replay(connection, args):
@@ -207,6 +212,10 @@ def make_parser():
     viewer = commands.add_parser("watch", help="open a recording while keeping the terminal available")
     viewer.add_argument("video", metavar="VIDEO_ID", type=record_id)
     viewer.set_defaults(handler=watch)
+
+    editor = commands.add_parser("review", help="scrub a recording and save bookmarks in a window")
+    editor.add_argument("video", metavar="VIDEO_ID", type=record_id)
+    editor.set_defaults(handler=review)
 
     player = commands.add_parser("replay", help="open a bookmarked moment in ffplay")
     player.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)

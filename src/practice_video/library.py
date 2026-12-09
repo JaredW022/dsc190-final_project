@@ -45,6 +45,14 @@ def list_videos(connection, activity):
     )
 
 
+def save_bookmark(connection, video_id, timestamp_ms, note, frame=None):
+    cursor = connection.execute(
+        "INSERT INTO bookmarks (video_id, timestamp_ms, note, frame) VALUES (?, ?, ?, ?)",
+        (video_id, timestamp_ms, note, frame),
+    )
+    return cursor.lastrowid
+
+
 def find_bookmarks(connection, *, video_id=None, activity=None, text=None):
     return connection.execute(
         """

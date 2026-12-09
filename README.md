@@ -37,3 +37,13 @@ uv run practice-video frame 3 "$env:TEMP\phrase.jpg"
 `watch` opens a video by ID and leaves the terminal available for notes. Press Space in the player to pause and use the time in the upper-left corner when you run `mark`. The time is visible by default on videos in both `watch` and `replay`. Use `--no-timestamp` to hide it. When `ffprobe` is available, the overlay accounts for recordings whose internal timestamps start away from zero.
 
 `replay` uses the bookmark ID printed by `mark` or `search` and starts near the saved timestamp. With `--frame`, a bookmark includes a JPEG, which `frame` can export using that bookmark's ID. Use a different output path if the file already exists.
+
+### Review window
+
+Open a registered video by ID with the optional PySide6 extra. The extra uses Python 3.11 through 3.15.
+
+```powershell
+uv run --extra review practice-video review 1
+```
+
+Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pauses playback and saves your note at the current position. Click a dot above the timeline or a note in the sidebar to jump back. The window shares the SQLite library with `mark`, `notes`, and `search`. For a separate library, include `--db PATH` before `review`.
