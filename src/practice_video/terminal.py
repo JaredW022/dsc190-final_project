@@ -1,4 +1,7 @@
+import shutil
 import sqlite3
+import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 from rich.text import Text
@@ -100,9 +103,10 @@ class LibraryApp(App[None]):
     #entry-actions Button { margin-right: 1; }
     """
 
-    def __init__(self, connection):
+    def __init__(self, connection, db_path):
         super().__init__()
         self.connection = connection
+        self.db_path = db_path
         self.recording_rows = []
         self.bookmark_rows = []
 
@@ -262,20 +266,34 @@ class LibraryApp(App[None]):
             saved,
         )
 
-    def play_recording(self, row, timestamp_ms=0):
+    def play_recording(self, row, video_id, timestamp_ms=0):
         try:
             path = media.require_file(Path(row["path"]))
-            media.play(path, timestamp_ms, background=True)
-        except (OSError, ValueError) as error:
+            if shutil.which("ffplay"):
+                media.play(path, timestamp_ms, background=True)
+            elif find_spec("PySide6") and find_spec("PySide6.QtMultimediaWidgets"):
+                media.launch_background(
+                    [
+                        sys.executable, "-m", "practice_video.cli", "--db", str(self.db_path),
+                        "review", str(video_id), "--play-from", media.format_timestamp(timestamp_ms),
+                    ]
+                )
+            else:
+                self.notify(
+                    "Playback needs ffplay or the review extra. "
+                    "To enable the review window, run 'uv sync --extra tui --extra review'.",
+                    severity="warning",
+                )
+        except (ImportError, OSError, ValueError) as error:
             self.notify(str(error), severity="error", markup=False)
 
     def action_watch(self):
         row = self.selected_recording()
         if row is not None:
-            self.play_recording(row)
+            self.play_recording(row, row["id"])
 
     @on(OptionList.OptionSelected, "#bookmarks")
     def action_replay(self):
         row = self.selected_bookmark()
         if row is not None:
-            self.play_recording(row, row["timestamp_ms"])
+            self.play_recording(row, row["video_id"], row["timestamp_ms"])

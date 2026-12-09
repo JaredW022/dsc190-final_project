@@ -113,10 +113,10 @@ def review(connection, args):
             "The review window needs PySide6. Run this command with 'uv run --extra review' "
             "using Python 3.11 through 3.15."
         ) from error
-    run_review(connection, args.video, path)
+    run_review(connection, args.video, path, play_from=args.play_from)
 
 
-def terminal_interface(connection, _args):
+def terminal_interface(connection, args):
     try:
         from .terminal import LibraryApp
     except ModuleNotFoundError as error:
@@ -125,7 +125,7 @@ def terminal_interface(connection, _args):
         raise ValueError(
             "The terminal interface needs Textual. Run 'uv run --extra tui practice-video tui'."
         ) from error
-    LibraryApp(connection).run()
+    LibraryApp(connection, args.db.expanduser().resolve()).run()
 
 
 def replay(connection, args):
@@ -204,6 +204,10 @@ def make_parser():
 
     editor = commands.add_parser("review", help="scrub a recording and save bookmarks in a window")
     editor.add_argument("video", metavar="VIDEO_ID", type=record_id)
+    editor.add_argument(
+        "--play-from", metavar="TIMESTAMP", type=parse_timestamp,
+        help="start playback automatically at a timestamp",
+    )
     editor.set_defaults(handler=review)
 
     player = commands.add_parser("replay", help="open a bookmarked moment in ffplay")

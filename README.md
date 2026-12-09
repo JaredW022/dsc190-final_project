@@ -28,7 +28,9 @@ The default database is `~/.practice-video/library.sqlite3`. To test with a sepa
 uv run --extra tui practice-video tui
 ```
 
-Use **Tab** to switch between the lists and search fields, and the **arrow keys** to browse. Press **A** to add a recording, **M** to bookmark the selected recording, **W** to watch it, and **Enter** on a bookmark to replay it in `ffplay`. The search fields match notes across recordings by text or activity. Press **Esc** to return to the selected recording's bookmarks. The terminal interface shares the library with the CLI and review window.
+Use **Tab** to switch between the lists and search fields, and the **arrow keys** to browse. Press **A** to add a recording, **M** to bookmark the selected recording, **W** to watch it, and **Enter** on a bookmark to replay it. The search fields match notes across recordings by text or activity. Press **Esc** to return to the selected recording's bookmarks. The terminal interface shares the library with the CLI and review window.
+
+Playback opens in `ffplay` when available. Otherwise, it opens in the review window if the review extra is installed. To enable both interfaces, use `uv sync --extra tui --extra review`.
 
 ### Watch, replay, and capture still frames
 

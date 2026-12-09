@@ -122,6 +122,17 @@ def timestamp_overlay(ffplay, path):
     )
 
 
+def launch_background(command):
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+    )
+
+
 def play(path, timestamp_ms=0, *, show_timestamp=True, background=False):
     ffplay = require_tool("ffplay")
     command = [ffplay, "-hide_banner", "-nostats", "-loglevel", "error", "-autoexit"]
@@ -134,14 +145,7 @@ def play(path, timestamp_ms=0, *, show_timestamp=True, background=False):
     command.extend(["-i", str(path)])
 
     if background:
-        subprocess.Popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-        )
+        launch_background(command)
         return
 
     result = subprocess.run(

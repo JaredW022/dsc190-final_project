@@ -105,10 +105,11 @@ class Timeline(QSlider):
 
 
 class ReviewWindow(QWidget):
-    def __init__(self, connection, video_id, path):
+    def __init__(self, connection, video_id, path, *, play_from=None):
         super().__init__()
         self.connection = connection
         self.video_id = video_id
+        self.play_from = play_from
         self.resume_after_scrub = False
         self.setWindowTitle(f"{path.name} · Practice video")
         self.resize(1050, 640)
@@ -179,13 +180,23 @@ class ReviewWindow(QWidget):
         self.player.seekableChanged.connect(self.timeline.setEnabled)
         self.player.seekableChanged.connect(self.bookmark_button.setEnabled)
         self.player.playingChanged.connect(self.update_play_button)
+        self.player.mediaStatusChanged.connect(self.play_when_loaded)
         self.player.errorOccurred.connect(self.show_media_error)
 
         self.update_position(0)
         self.load_bookmarks()
         self.player.setSource(QUrl.fromLocalFile(str(path)))
         # Enter the paused state so a seek can display video before the first Play.
-        self.player.pause()
+        if play_from is None:
+            self.player.pause()
+
+    def play_when_loaded(self, status):
+        if self.play_from is None or status != QMediaPlayer.MediaStatus.LoadedMedia:
+            return
+        timestamp = self.play_from
+        self.play_from = None
+        self.seek(timestamp)
+        self.player.play()
 
     def update_play_button(self, playing):
         self.play_button.setText("Pause" if playing else "Play")
@@ -263,8 +274,8 @@ class ReviewWindow(QWidget):
         self.load_bookmarks()
 
 
-def run_review(connection, video_id, path):
+def run_review(connection, video_id, path, *, play_from=None):
     app = QApplication([])
-    window = ReviewWindow(connection, video_id, path)
+    window = ReviewWindow(connection, video_id, path, play_from=play_from)
     window.show()
     app.exec()
