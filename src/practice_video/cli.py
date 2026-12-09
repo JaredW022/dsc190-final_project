@@ -4,6 +4,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from . import media
 from .library import find_bookmarks, list_videos, open_library
 
 
@@ -90,10 +91,13 @@ def show_videos(connection, args):
 
 
 def mark(connection, args):
-    get_video(connection, args.video)
+    video = get_video(connection, args.video)
+    frame = None
+    if args.frame:
+        frame = media.capture_frame(require_file(Path(video["path"])), args.timestamp)
     cursor = connection.execute(
-        "INSERT INTO bookmarks (video_id, timestamp_ms, note) VALUES (?, ?, ?)",
-        (args.video, args.timestamp, args.note),
+        "INSERT INTO bookmarks (video_id, timestamp_ms, note, frame) VALUES (?, ?, ?, ?)",
+        (args.video, args.timestamp, args.note, frame),
     )
     print(f"Saved bookmark {cursor.lastrowid} at {format_timestamp(args.timestamp)}.")
 
@@ -102,9 +106,10 @@ def show_bookmarks(rows):
     found = False
     for row in rows:
         found = True
+        frame = " | still frame" if row["has_frame"] else ""
         print(
             f"Bookmark {row['id']} | Video {row['video_id']} [{row['activity']}] | "
-            f"{Path(row['path']).name} | {format_timestamp(row['timestamp_ms'])}"
+            f"{Path(row['path']).name} | {format_timestamp(row['timestamp_ms'])}{frame}"
         )
         print(f"  {row['note']}")
     if not found:
@@ -123,6 +128,36 @@ def search(connection, args):
     activity = args.activity.casefold() if args.activity else None
     text = args.text.casefold() if args.text else None
     show_bookmarks(find_bookmarks(connection, activity=activity, text=text))
+
+
+def replay(connection, args):
+    row = connection.execute(
+        """
+        SELECT b.timestamp_ms, v.path
+        FROM bookmarks AS b JOIN videos AS v ON v.id = b.video_id
+        WHERE b.id = ?
+        """,
+        (args.bookmark,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"No bookmark with ID {args.bookmark}.")
+    path = require_file(Path(row["path"]))
+    print(f"Opening {path.name} at {format_timestamp(row['timestamp_ms'])}.", flush=True)
+    media.play(path, row["timestamp_ms"])
+
+
+def export_frame(connection, args):
+    row = connection.execute(
+        "SELECT frame FROM bookmarks WHERE id = ?", (args.bookmark,)
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"No bookmark with ID {args.bookmark}.")
+    if row["frame"] is None:
+        raise ValueError(f"Bookmark {args.bookmark} has no still frame.")
+    destination = args.output.expanduser()
+    with destination.open("xb") as file:
+        file.write(row["frame"])
+    print(f"Exported still frame to {destination}.")
 
 
 def make_parser():
@@ -150,6 +185,7 @@ def make_parser():
     bookmark.add_argument("video", metavar="VIDEO_ID", type=record_id)
     bookmark.add_argument("timestamp", type=parse_timestamp, help="seconds, M:SS, or H:MM:SS")
     bookmark.add_argument("note", type=nonempty)
+    bookmark.add_argument("--frame", action="store_true", help="capture a JPEG still frame with ffmpeg")
     bookmark.set_defaults(handler=mark)
 
     listing = commands.add_parser("notes", help="list bookmarks")
@@ -160,6 +196,15 @@ def make_parser():
     lookup.add_argument("text", nargs="?", type=nonempty)
     lookup.add_argument("--activity", type=nonempty)
     lookup.set_defaults(handler=search)
+
+    player = commands.add_parser("replay", help="open a bookmarked moment in ffplay")
+    player.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)
+    player.set_defaults(handler=replay)
+
+    frame = commands.add_parser("frame", help="export a bookmark's still frame as a JPEG")
+    frame.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)
+    frame.add_argument("output", metavar="OUTPUT.jpg", type=Path)
+    frame.set_defaults(handler=export_frame)
     return parser
 
 
