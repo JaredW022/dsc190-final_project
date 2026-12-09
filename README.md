@@ -60,7 +60,7 @@ Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pau
 
 ### Draw on a frame
 
-In the review window, select **Annotate frame** to pause at the current timestamp. Draw on the still with your mouse, optionally add a note, and select **Save**. The annotation appears on the timeline and in the bookmark list. Select it and choose **View annotation**, or press **Enter** on its row in the terminal interface.
+In the review window, select **Annotate frame** to pause at the current timestamp. Choose **Freehand** to follow the pointer or **Straight line** to connect the start and end of a drag. Draw on the still, optionally add a note, and select **Save**. The annotation appears on the timeline and in the bookmark list. Select it and choose **View annotation**, or press **Enter** on its row in the terminal interface.
 
 You can also open an annotation by bookmark ID or export it as a JPEG.
 

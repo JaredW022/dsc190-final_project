@@ -24,7 +24,9 @@ class FrameCanvas(QWidget):
         self.pen_color = QColor("#ff585d") if editable else None
         self.stroke_width = max(2.0, max(image.width(), image.height()) / 175)
         self.strokes = []
+        self.straight_line = False
         self.active_path = None
+        self.active_straight_line = False
         self.setMinimumSize(280, 180)
         self.setAccessibleName("Annotation canvas" if editable else "Annotated frame")
         if editable:
@@ -81,20 +83,27 @@ class FrameCanvas(QWidget):
             super().mousePressEvent(event)
             return
         self.active_path = QPainterPath(self.image_point(event.position()))
+        self.active_straight_line = self.straight_line
         self.strokes.append((self.pen_color, self.active_path))
         self.update()
         self.drawing_changed.emit(True)
 
     def mouseMoveEvent(self, event):
         if self.active_path is not None:
-            self.active_path.lineTo(self.image_point(event.position()))
-            self.update()
+            self.extend_stroke(event.position())
 
     def mouseReleaseEvent(self, event):
         if self.active_path is not None and event.button() == Qt.MouseButton.LeftButton:
-            self.active_path.lineTo(self.image_point(event.position()))
+            self.extend_stroke(event.position())
             self.active_path = None
-            self.update()
+
+    def extend_stroke(self, position):
+        if self.active_straight_line:
+            start = self.active_path.elementAt(0)
+            self.active_path.clear()
+            self.active_path.moveTo(start.x, start.y)
+        self.active_path.lineTo(self.image_point(position))
+        self.update()
 
     def undo(self):
         if self.strokes:
@@ -123,6 +132,14 @@ class AnnotationDialog(QDialog):
         self.note.setPlaceholderText("Optional note")
         self.note.setAccessibleName("Optional note")
 
+        mode = QComboBox()
+        mode.addItem("Freehand", False)
+        mode.addItem("Straight line", True)
+        mode.currentIndexChanged.connect(
+            lambda _: setattr(self.canvas, "straight_line", mode.currentData())
+        )
+        mode_label = QLabel("Drawing mode")
+        mode_label.setBuddy(mode)
         colors = QComboBox()
         for label, color in (("Red", "#ff585d"), ("Yellow", "#ffda52"), ("White", "#ffffff"), ("Black", "#000000")):
             colors.addItem(label, QColor(color))
@@ -133,6 +150,8 @@ class AnnotationDialog(QDialog):
         pen_label = QLabel("Pen color")
         pen_label.setBuddy(colors)
         tools = QHBoxLayout()
+        tools.addWidget(mode_label)
+        tools.addWidget(mode)
         tools.addWidget(pen_label)
         tools.addWidget(colors)
         tools.addWidget(undo)
