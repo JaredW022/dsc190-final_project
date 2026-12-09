@@ -22,14 +22,18 @@ Timestamps accept seconds, `M:SS`, or `H:MM:SS`, with up to three fractional dig
 
 The default database is `~/.practice-video/library.sqlite3`. To test with a separate library, put `--db PATH` before the subcommand on every invocation.
 
-### Replay and still frames
+### Watch, replay, and capture still frames
 
-Install [FFmpeg](https://ffmpeg.org/download.html) with `ffplay` and make both executables available on your `PATH`. On Windows, the [Essentials build](https://www.gyan.dev/ffmpeg/builds/#release-builds) includes both. The catalog and search commands work without them.
+Install [FFmpeg](https://ffmpeg.org/download.html) with `ffplay` and make the executables available on your `PATH`. On Windows, the [Essentials build](https://www.gyan.dev/ffmpeg/builds/#release-builds) includes the player and its `drawtext` filter. The catalog and search commands work without FFmpeg.
 
 ```powershell
+uv run practice-video watch 1
+uv run practice-video mark 1 00:00:18.375 "Try a more gradual crescendo."
 uv run practice-video replay 1
-uv run practice-video mark 1 0:18 "Try a more gradual crescendo." --frame
-uv run practice-video frame 2 "$env:TEMP\phrase.jpg"
+uv run practice-video mark 1 0:18 "Save a still of this moment." --frame
+uv run practice-video frame 3 "$env:TEMP\phrase.jpg"
 ```
 
-`replay` uses the bookmark ID printed by `mark` or `search`. It starts playback near the saved timestamp. Use the video ID for `mark` and a timestamp within the clip. With `--frame`, the bookmark includes a JPEG, which `frame` can export to a new file using its bookmark ID. Use a different output path if the file already exists.
+`watch` opens a video by ID and leaves the terminal available for notes. Press Space in the player to pause and use the time in the upper-left corner when you run `mark`. The time is visible by default on videos in both `watch` and `replay`. Use `--no-timestamp` to hide it. When `ffprobe` is available, the overlay accounts for recordings whose internal timestamps start away from zero.
+
+`replay` uses the bookmark ID printed by `mark` or `search` and starts near the saved timestamp. With `--frame`, a bookmark includes a JPEG, which `frame` can export using that bookmark's ID. Use a different output path if the file already exists.

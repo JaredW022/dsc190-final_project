@@ -130,6 +130,13 @@ def search(connection, args):
     show_bookmarks(find_bookmarks(connection, activity=activity, text=text))
 
 
+def watch(connection, args):
+    video = get_video(connection, args.video)
+    path = require_file(Path(video["path"]))
+    media.play(path, show_timestamp=args.show_timestamp, background=True)
+    print(f"Opened {path.name}. Press Space in the player to pause.")
+
+
 def replay(connection, args):
     row = connection.execute(
         """
@@ -143,7 +150,7 @@ def replay(connection, args):
         raise ValueError(f"No bookmark with ID {args.bookmark}.")
     path = require_file(Path(row["path"]))
     print(f"Opening {path.name} at {format_timestamp(row['timestamp_ms'])}.", flush=True)
-    media.play(path, row["timestamp_ms"])
+    media.play(path, row["timestamp_ms"], show_timestamp=args.show_timestamp)
 
 
 def export_frame(connection, args):
@@ -197,9 +204,19 @@ def make_parser():
     lookup.add_argument("--activity", type=nonempty)
     lookup.set_defaults(handler=search)
 
+    viewer = commands.add_parser("watch", help="open a recording while keeping the terminal available")
+    viewer.add_argument("video", metavar="VIDEO_ID", type=record_id)
+    viewer.set_defaults(handler=watch)
+
     player = commands.add_parser("replay", help="open a bookmarked moment in ffplay")
     player.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)
     player.set_defaults(handler=replay)
+
+    for playback in (viewer, player):
+        playback.add_argument(
+            "--no-timestamp", dest="show_timestamp", action="store_false",
+            help="hide the elapsed time on the video",
+        )
 
     frame = commands.add_parser("frame", help="export a bookmark's still frame as a JPEG")
     frame.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)

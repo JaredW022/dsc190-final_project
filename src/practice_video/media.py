@@ -1,5 +1,10 @@
+import json
+import math
+import os
 import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 
 def require_tool(name):
@@ -33,12 +38,82 @@ def capture_frame(path, timestamp_ms):
     return result.stdout
 
 
-def play(path, timestamp_ms):
+def probe_media(path):
+    # FFprobe is optional. Playback still works with an ffplay-only install.
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe is None:
+        return {}
+    try:
+        result = subprocess.run(
+            [
+                ffprobe, "-v", "error", "-select_streams", "V",
+                "-show_entries", "stream=index:format=start_time", "-of", "json", str(path),
+            ],
+            capture_output=True,
+            check=True,
+            timeout=5,
+        )
+        return json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+
+
+def timestamp_overlay(ffplay, path):
+    metadata = probe_media(path)
+    if metadata.get("streams") == []:
+        return None
+
+    filters = subprocess.run(
+        [ffplay, "-hide_banner", "-filters"], capture_output=True, text=True, errors="replace"
+    )
+    if not any(line.split()[1:2] == ["drawtext"] for line in filters.stdout.splitlines()):
+        print("This ffplay build lacks the timestamp overlay. Playing without it.", file=sys.stderr)
+        return None
+
+    # The player seeks relative to the container's start. Its filters see source timestamps.
+    try:
+        start = float(metadata.get("format", {}).get("start_time", 0))
+    except (TypeError, ValueError):
+        start = 0.0
+    offset = -start if math.isfinite(start) else 0.0
+
+    font_option = ""
+    if os.name == "nt":
+        font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "consola.ttf"
+        if font.is_file():
+            escaped_font = font.as_posix().replace(":", r"\:")
+            font_option = f"fontfile='{escaped_font}':"
+
+    return (
+        rf"drawtext={font_option}text='%{{pts\:hms\:{offset:.6f}}}':"
+        "x=16:y=16:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4"
+    )
+
+
+def play(path, timestamp_ms=0, *, show_timestamp=True, background=False):
+    ffplay = require_tool("ffplay")
+    command = [ffplay, "-hide_banner", "-nostats", "-loglevel", "error", "-autoexit"]
+    if timestamp_ms:
+        command.extend(["-ss", seek_time(timestamp_ms)])
+    if show_timestamp:
+        overlay = timestamp_overlay(ffplay, path)
+        if overlay is not None:
+            command.extend(["-vf", overlay])
+    command.extend(["-i", str(path)])
+
+    if background:
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        )
+        return
+
     result = subprocess.run(
-        [
-            require_tool("ffplay"), "-hide_banner", "-nostats", "-loglevel", "error",
-            "-autoexit", "-ss", seek_time(timestamp_ms), "-i", str(path),
-        ],
+        command,
         check=False,
     )
     if result.returncode != 0:
