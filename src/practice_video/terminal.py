@@ -8,6 +8,7 @@ from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.events import Click
 from textual.screen import ModalScreen
 from textual.theme import Theme
 from textual.widgets import Button, Footer, Header, Input, OptionList, Static
@@ -302,6 +303,11 @@ class LibraryApp(App[None]):
                 )
         except (ImportError, OSError, ValueError) as error:
             self.notify(str(error), severity="error", markup=False)
+
+    @on(Click, "#recordings")
+    def open_recording_on_double_click(self, event: Click):
+        if event.button == 1 and event.chain == 2 and "option" in event.style.meta:
+            self.action_watch()
 
     def action_watch(self):
         row = self.selected_recording()
