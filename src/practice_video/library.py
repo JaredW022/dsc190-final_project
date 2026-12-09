@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS bookmarks (
     frame BLOB
 );
 
+CREATE TABLE IF NOT EXISTS annotations (
+    bookmark_id INTEGER PRIMARY KEY REFERENCES bookmarks(id) ON DELETE CASCADE,
+    image BLOB NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS bookmarks_by_video
     ON bookmarks (video_id, timestamp_ms);
 """
@@ -69,12 +74,35 @@ def save_bookmark(connection, video_id, timestamp_ms, note, frame=None):
     return cursor.lastrowid
 
 
+def save_annotation(connection, video_id, timestamp_ms, note, image):
+    bookmark_id = save_bookmark(connection, video_id, timestamp_ms, note)
+    connection.execute(
+        "INSERT INTO annotations (bookmark_id, image) VALUES (?, ?)",
+        (bookmark_id, image),
+    )
+    return bookmark_id
+
+
+def get_bookmark_frame(connection, bookmark_id):
+    return connection.execute(
+        """
+        SELECT b.timestamp_ms, b.note, COALESCE(a.image, b.frame) AS frame,
+               a.bookmark_id IS NOT NULL AS has_annotation
+        FROM bookmarks AS b LEFT JOIN annotations AS a ON a.bookmark_id = b.id
+        WHERE b.id = ?
+        """,
+        (bookmark_id,),
+    ).fetchone()
+
+
 def find_bookmarks(connection, *, video_id=None, activity=None, text=None):
     return connection.execute(
         """
         SELECT b.id, b.video_id, b.timestamp_ms, b.note,
-               b.frame IS NOT NULL AS has_frame, v.path, v.activity
+               (b.frame IS NOT NULL OR a.bookmark_id IS NOT NULL) AS has_frame,
+               a.bookmark_id IS NOT NULL AS has_annotation, v.path, v.activity
         FROM bookmarks AS b JOIN videos AS v ON v.id = b.video_id
+        LEFT JOIN annotations AS a ON a.bookmark_id = b.id
         WHERE (? IS NULL OR b.video_id = ?)
           AND (? IS NULL OR casefold(v.activity) = ?)
           AND (? IS NULL OR instr(casefold(b.note), ?) > 0)

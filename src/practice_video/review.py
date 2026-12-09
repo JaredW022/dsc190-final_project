@@ -6,6 +6,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -21,8 +22,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .library import find_bookmarks, save_bookmark
+from .annotation import AnnotationDialog, capture_image, show_annotation
+from .library import find_bookmarks, get_bookmark_frame, save_annotation, save_bookmark
 from .media import format_timestamp
+
+
+ANNOTATION_ID_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 class Timeline(QSlider):
@@ -122,6 +127,7 @@ class ReviewWindow(QWidget):
         video.setMinimumSize(320, 180)
         video.setStyleSheet("background-color: #171717")
         self.player.setVideoOutput(video)
+        self.video_sink = video.videoSink()
 
         self.timeline = Timeline()
         self.timeline.setEnabled(False)
@@ -134,12 +140,17 @@ class ReviewWindow(QWidget):
         self.bookmark_button = QPushButton("Add bookmark")
         self.bookmark_button.setEnabled(False)
         self.bookmark_button.setToolTip("Ctrl+B")
+        self.annotate_button = QPushButton("Annotate frame")
+        self.annotate_button.setEnabled(False)
+        self.view_annotation_button = QPushButton("View annotation")
+        self.view_annotation_button.setEnabled(False)
 
         controls = QHBoxLayout()
         controls.addWidget(self.play_button)
         controls.addWidget(self.elapsed)
         controls.addStretch()
         controls.addWidget(self.bookmark_button)
+        controls.addWidget(self.annotate_button)
 
         player_panel = QWidget()
         player_layout = QVBoxLayout(player_panel)
@@ -154,6 +165,7 @@ class ReviewWindow(QWidget):
         bookmark_layout.setContentsMargins(8, 0, 0, 0)
         bookmark_layout.addWidget(QLabel("Bookmarks"))
         bookmark_layout.addWidget(self.bookmarks)
+        bookmark_layout.addWidget(self.view_annotation_button)
 
         panes = QSplitter(Qt.Orientation.Horizontal)
         panes.addWidget(player_panel)
@@ -167,6 +179,8 @@ class ReviewWindow(QWidget):
 
         self.play_button.clicked.connect(self.toggle_play)
         self.bookmark_button.clicked.connect(self.add_bookmark)
+        self.annotate_button.clicked.connect(self.annotate_frame)
+        self.view_annotation_button.clicked.connect(self.view_selected_annotation)
         QShortcut("Space", self, self.toggle_play)
         QShortcut("Ctrl+B", self, self.add_bookmark)
         self.timeline.valueChanged.connect(self.seek)
@@ -174,7 +188,11 @@ class ReviewWindow(QWidget):
         self.timeline.sliderPressed.connect(self.begin_scrub)
         self.timeline.sliderReleased.connect(self.end_scrub)
         self.bookmarks.itemClicked.connect(self.jump_to_bookmark)
-        self.bookmarks.itemActivated.connect(self.jump_to_bookmark)
+        self.bookmarks.itemActivated.connect(self.activate_bookmark)
+        self.bookmarks.currentItemChanged.connect(self.update_annotation_button)
+        self.video_sink.videoFrameChanged.connect(
+            lambda frame: self.annotate_button.setEnabled(frame.isValid())
+        )
         self.player.positionChanged.connect(self.update_position)
         self.player.durationChanged.connect(self.update_duration)
         self.player.seekableChanged.connect(self.timeline.setEnabled)
@@ -239,20 +257,75 @@ class ReviewWindow(QWidget):
             self.resume_after_scrub = False
             self.player.play()
 
-    def load_bookmarks(self):
+    def load_bookmarks(self, selected_id=None):
         self.bookmarks.clear()
         timestamps = []
         for row in find_bookmarks(self.connection, video_id=self.video_id):
             timestamp = row["timestamp_ms"]
-            item = QListWidgetItem(f"{format_timestamp(timestamp)}\n{row['note']}")
+            label = format_timestamp(timestamp)
+            if row["has_annotation"]:
+                label += " · Annotation"
+            if row["note"]:
+                label += f"\n{row['note']}"
+            item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, timestamp)
+            if row["has_annotation"]:
+                item.setData(ANNOTATION_ID_ROLE, row["id"])
             item.setToolTip(row["note"])
             self.bookmarks.addItem(item)
+            if row["id"] == selected_id:
+                self.bookmarks.setCurrentItem(item)
             timestamps.append(timestamp)
         self.timeline.set_bookmarks(timestamps)
 
     def jump_to_bookmark(self, item):
         self.seek(item.data(Qt.ItemDataRole.UserRole))
+
+    def update_annotation_button(self, item, _previous):
+        self.view_annotation_button.setEnabled(
+            item is not None and item.data(ANNOTATION_ID_ROLE) is not None
+        )
+
+    def view_selected_annotation(self):
+        item = self.bookmarks.currentItem()
+        if item is not None and item.data(ANNOTATION_ID_ROLE) is not None:
+            self.activate_bookmark(item)
+
+    def activate_bookmark(self, item):
+        bookmark_id = item.data(ANNOTATION_ID_ROLE)
+        if bookmark_id is None:
+            self.jump_to_bookmark(item)
+            return
+        self.player.pause()
+        try:
+            row = get_bookmark_frame(self.connection, bookmark_id)
+            if row is None or not row["has_annotation"]:
+                raise ValueError("The saved annotation is unavailable.")
+            show_annotation(row, self)
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.warning(self, "Could not open annotation", str(error))
+
+    def annotate_frame(self):
+        self.player.pause()
+        timestamp = self.player.position()
+        try:
+            image = capture_image(self.video_sink.videoFrame())
+            dialog = AnnotationDialog(image, timestamp, self)
+            try:
+                if dialog.exec() != QDialog.DialogCode.Accepted:
+                    return
+                annotated_image = dialog.canvas.jpeg()
+                note = dialog.note.text().strip()
+            finally:
+                dialog.deleteLater()
+            with self.connection:
+                bookmark_id = save_annotation(
+                    self.connection, self.video_id, timestamp, note, annotated_image
+                )
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.warning(self, "Could not save annotation", str(error))
+            return
+        self.load_bookmarks(bookmark_id)
 
     def add_bookmark(self):
         if not self.bookmark_button.isEnabled():
@@ -279,3 +352,8 @@ def run_review(connection, video_id, path, *, play_from=None):
     window = ReviewWindow(connection, video_id, path, play_from=play_from)
     window.show()
     app.exec()
+
+
+def run_annotation(row):
+    app = QApplication([])
+    show_annotation(row)

@@ -28,7 +28,7 @@ The default database is `~/.practice-video/library.sqlite3`. To test with a sepa
 uv run --extra tui practice-video tui
 ```
 
-Use **Tab** to switch between the lists and search fields, and the **arrow keys** to browse. Double-click a recording or press **W** to watch it. Press **A** to add a recording, **M** to bookmark the selected recording, and **Enter** on a bookmark to replay it. The search fields match notes across recordings by text or activity. Press **Esc** to return to the selected recording's bookmarks. The terminal interface shares the library with the CLI and review window.
+Use **Tab** to switch between the lists and search fields, and the **arrow keys** to browse. Double-click a recording or press **W** to watch it. Press **V** to open the selected recording in the review window. Press **A** to add a recording, **M** to bookmark the selected recording, and **Enter** on a bookmark to open it. **R** replays the original moment. The search fields match notes across recordings by text or activity. Press **Esc** to return to the selected recording's bookmarks. The terminal interface shares the library with the CLI and review window.
 
 Playback opens in `ffplay` when available. Otherwise, it opens in the review window if the review extra is installed. To enable both interfaces, use `uv sync --extra tui --extra review`.
 
@@ -57,3 +57,14 @@ uv run --extra review practice-video review 1
 ```
 
 Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pauses playback and saves your note at the current position. Click a dot above the timeline or a note in the sidebar to jump back. The window shares the SQLite library with `mark`, `notes`, and `search`. For a separate library, include `--db PATH` before `review`.
+
+### Draw on a frame
+
+In the review window, select **Annotate frame** to pause at the current timestamp. Draw on the still with your mouse, optionally add a note, and select **Save**. The annotation appears on the timeline and in the bookmark list. Select it and choose **View annotation**, or press **Enter** on its row in the terminal interface.
+
+You can also open an annotation by bookmark ID or export it as a JPEG.
+
+```powershell
+uv run --extra review practice-video annotation 1
+uv run practice-video frame 1 "annotation.jpg"
+```

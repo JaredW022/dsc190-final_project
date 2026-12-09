@@ -4,7 +4,14 @@ import sys
 from pathlib import Path
 
 from . import media
-from .library import find_bookmarks, list_videos, open_library, register_video, save_bookmark
+from .library import (
+    find_bookmarks,
+    get_bookmark_frame,
+    list_videos,
+    open_library,
+    register_video,
+    save_bookmark,
+)
 from .media import format_timestamp, require_file
 
 
@@ -70,12 +77,17 @@ def show_bookmarks(rows):
     found = False
     for row in rows:
         found = True
-        frame = " | still frame" if row["has_frame"] else ""
+        frame = ""
+        if row["has_annotation"]:
+            frame = " | annotation"
+        elif row["has_frame"]:
+            frame = " | still frame"
         print(
             f"Bookmark {row['id']} | Video {row['video_id']} [{row['activity']}] | "
             f"{Path(row['path']).name} | {format_timestamp(row['timestamp_ms'])}{frame}"
         )
-        print(f"  {row['note']}")
+        if row["note"]:
+            print(f"  {row['note']}")
     if not found:
         print("No matching bookmarks.")
 
@@ -101,11 +113,9 @@ def watch(connection, args):
     print(f"Opened {path.name}. Press Space in the player to pause.")
 
 
-def review(connection, args):
-    video = get_video(connection, args.video)
-    path = require_file(Path(video["path"]))
+def load_review():
     try:
-        from .review import run_review
+        from . import review as review_ui
     except ModuleNotFoundError as error:
         if error.name != "PySide6":
             raise
@@ -113,7 +123,22 @@ def review(connection, args):
             "The review window needs PySide6. Run this command with 'uv run --extra review' "
             "using Python 3.11 through 3.15."
         ) from error
-    run_review(connection, args.video, path, play_from=args.play_from)
+    return review_ui
+
+
+def review(connection, args):
+    video = get_video(connection, args.video)
+    path = require_file(Path(video["path"]))
+    load_review().run_review(connection, args.video, path, play_from=args.play_from)
+
+
+def view_annotation(connection, args):
+    row = get_bookmark_frame(connection, args.bookmark)
+    if row is None:
+        raise ValueError(f"No bookmark with ID {args.bookmark}.")
+    if not row["has_annotation"]:
+        raise ValueError(f"Bookmark {args.bookmark} has no annotation.")
+    load_review().run_annotation(row)
 
 
 def terminal_interface(connection, args):
@@ -145,9 +170,7 @@ def replay(connection, args):
 
 
 def export_frame(connection, args):
-    row = connection.execute(
-        "SELECT frame FROM bookmarks WHERE id = ?", (args.bookmark,)
-    ).fetchone()
+    row = get_bookmark_frame(connection, args.bookmark)
     if row is None:
         raise ValueError(f"No bookmark with ID {args.bookmark}.")
     if row["frame"] is None:
@@ -220,7 +243,11 @@ def make_parser():
             help="hide the elapsed time on the video",
         )
 
-    frame = commands.add_parser("frame", help="export a bookmark's still frame as a JPEG")
+    annotation = commands.add_parser("annotation", help="view a saved frame annotation")
+    annotation.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)
+    annotation.set_defaults(handler=view_annotation)
+
+    frame = commands.add_parser("frame", help="export a saved still frame or annotation as a JPEG")
     frame.add_argument("bookmark", metavar="BOOKMARK_ID", type=record_id)
     frame.add_argument("output", metavar="OUTPUT.jpg", type=Path)
     frame.set_defaults(handler=export_frame)

@@ -80,9 +80,10 @@ class LibraryApp(App[None]):
     TITLE = "Practice video"
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
-        ("a", "add_recording", "Add recording"),
+        ("a", "add_recording", "Add"),
         ("m", "mark", "Bookmark"),
         ("w", "watch", "Watch"),
+        ("v", "review_recording", "Review"),
         ("r", "replay", "Replay"),
         ("slash", "focus_search", "Search"),
         ("escape", "clear_search", "Clear"),
@@ -144,8 +145,24 @@ class LibraryApp(App[None]):
         yield Footer()
 
     def on_mount(self):
+        self.data_version = self.connection.execute("PRAGMA data_version").fetchone()[0]
         self.load_recordings()
         self.query_one("#recordings").focus()
+        self.set_interval(1, self.refresh_library)
+
+    def refresh_library(self):
+        if self.screen.is_modal:
+            return
+        version = self.connection.execute("PRAGMA data_version").fetchone()[0]
+        if version == self.data_version:
+            return
+        self.data_version = version
+        recording = self.selected_recording()
+        bookmark = self.selected_bookmark()
+        self.load_recordings(
+            recording["id"] if recording is not None else None,
+            bookmark["id"] if bookmark is not None else None,
+        )
 
     def selected_recording(self):
         index = self.query_one("#recordings", OptionList).highlighted
@@ -155,7 +172,7 @@ class LibraryApp(App[None]):
         index = self.query_one("#bookmarks", OptionList).highlighted
         return self.bookmark_rows[index] if index is not None else None
 
-    def load_recordings(self, selected_id=None):
+    def load_recordings(self, selected_id=None, bookmark_id=None):
         self.recording_rows = list_videos(self.connection, None).fetchall()
         recordings = self.query_one("#recordings", OptionList)
         recordings.set_options(
@@ -174,7 +191,7 @@ class LibraryApp(App[None]):
             (index for index, row in enumerate(self.recording_rows) if row["id"] == selected_id),
             0 if self.recording_rows else None,
         )
-        self.load_bookmarks()
+        self.load_bookmarks(bookmark_id)
 
     def load_bookmarks(self, selected_id=None):
         note = self.query_one("#note-search", Input).value.strip().casefold() or None
@@ -197,7 +214,8 @@ class LibraryApp(App[None]):
                 Text.assemble(
                     (media.format_timestamp(row["timestamp_ms"]), f"bold {BLACK_THEME.accent}"),
                     ("  " + Path(row["path"]).name, "dim"),
-                    "\n" + " ".join(row["note"].split()),
+                    ("  · Annotation", "bold") if row["has_annotation"] else "",
+                    "\n" + " ".join(row["note"].split()) if row["note"] else "",
                     overflow="ellipsis",
                     no_wrap=True,
                 ),
@@ -214,7 +232,8 @@ class LibraryApp(App[None]):
     @on(OptionList.OptionHighlighted, "#recordings")
     @on(Input.Changed, ".filter")
     def filter_bookmarks(self):
-        self.load_bookmarks()
+        bookmark = self.selected_bookmark()
+        self.load_bookmarks(bookmark["id"] if bookmark is not None else None)
 
     @on(OptionList.OptionSelected, "#recordings")
     @on(Input.Submitted, ".filter")
@@ -228,6 +247,8 @@ class LibraryApp(App[None]):
         if row is not None:
             heading = f"{media.format_timestamp(row['timestamp_ms'])}  {Path(row['path']).name}  [{row['activity']}]"
             message = Text.assemble((heading, "bold"), "\n", row["note"])
+            if row["has_annotation"]:
+                message.append("\nEnter opens the annotated frame.")
         elif not self.recording_rows:
             message = Text("Press A to add a recording.")
         elif any(field.value.strip() for field in self.query(".filter").results(Input)):
@@ -283,25 +304,28 @@ class LibraryApp(App[None]):
             saved,
         )
 
+    def launch_review(self, *arguments):
+        try:
+            if not find_spec("PySide6") or not find_spec("PySide6.QtMultimediaWidgets"):
+                raise ValueError(
+                    "Install the review extra with 'uv sync --extra tui --extra review'."
+                )
+            media.launch_background(
+                [sys.executable, "-m", "practice_video.cli", "--db", str(self.db_path), *arguments]
+            )
+        except (ImportError, OSError, ValueError) as error:
+            self.notify(str(error), severity="error", markup=False)
+
     def play_recording(self, row, video_id, timestamp_ms=0):
         try:
             path = media.require_file(Path(row["path"]))
             if shutil.which("ffplay"):
                 media.play(path, timestamp_ms, background=True)
-            elif find_spec("PySide6") and find_spec("PySide6.QtMultimediaWidgets"):
-                media.launch_background(
-                    [
-                        sys.executable, "-m", "practice_video.cli", "--db", str(self.db_path),
-                        "review", str(video_id), "--play-from", media.format_timestamp(timestamp_ms),
-                    ]
-                )
             else:
-                self.notify(
-                    "Playback needs ffplay or the review extra. "
-                    "To enable the review window, run 'uv sync --extra tui --extra review'.",
-                    severity="warning",
+                self.launch_review(
+                    "review", str(video_id), "--play-from", media.format_timestamp(timestamp_ms)
                 )
-        except (ImportError, OSError, ValueError) as error:
+        except (OSError, ValueError) as error:
             self.notify(str(error), severity="error", markup=False)
 
     @on(Click, "#recordings")
@@ -314,7 +338,19 @@ class LibraryApp(App[None]):
         if row is not None:
             self.play_recording(row, row["id"])
 
+    def action_review_recording(self):
+        row = self.selected_recording()
+        if row is not None:
+            self.launch_review("review", str(row["id"]))
+
     @on(OptionList.OptionSelected, "#bookmarks")
+    def open_bookmark(self):
+        row = self.selected_bookmark()
+        if row is not None and row["has_annotation"]:
+            self.launch_review("annotation", str(row["id"]))
+        else:
+            self.action_replay()
+
     def action_replay(self):
         row = self.selected_bookmark()
         if row is not None:
