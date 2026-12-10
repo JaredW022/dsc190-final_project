@@ -63,10 +63,17 @@ The standard installation includes the graphical review window. Select a recordi
 uv run practice-video review 1
 ```
 
-On Ubuntu and WSL, install the system libraries Qt uses for audio and X11. `uv` installs the Python packages.
+On Ubuntu or WSL, run the setup from the Take Notes checkout. It installs Qt's system libraries, syncs the Python dependencies, and checks that Qt can load PulseAudio and create a video widget.
 
 ```bash
-sudo apt install libpulse0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1
+bash scripts/setup-ubuntu.sh
+```
+
+If you installed Take Notes with `uv add` in a separate project, run the same setup from that project's directory.
+
+```bash
+curl -fLo setup-ubuntu.sh https://raw.githubusercontent.com/JaredW022/dsc190-final_project/main/scripts/setup-ubuntu.sh
+bash setup-ubuntu.sh
 ```
 
 Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pauses playback and saves your note at the current position. Click a dot above the timeline or a note in the sidebar to jump back. The window shares the SQLite library with `mark`, `notes`, and `search`. For a separate library, include `--db PATH` before `review`.
