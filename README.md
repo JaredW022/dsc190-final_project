@@ -4,7 +4,37 @@ Save timestamped notes on videos you already have, then search for a specific mo
 
 ## Usage
 
-Launch Take Notes with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 through 3.15.
+Take Notes uses [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 through 3.15.
+
+### Install from GitHub
+
+Open a terminal in a new folder and install Take Notes into a `uv` project.
+
+```bash
+uv init --bare
+uv add "git+https://github.com/JaredW022/dsc190-final_project.git"
+```
+
+### Ubuntu setup
+
+On Ubuntu, including Ubuntu under WSL, run this setup once before using the graphical review window. It uses `sudo` to install Qt's audio and display libraries through `apt`, syncs the Python dependencies with `uv`, and verifies that Qt can create a video widget.
+
+From the project where you installed Take Notes with `uv add`, download and run the setup script.
+
+```bash
+curl -fLo setup-ubuntu.sh https://raw.githubusercontent.com/JaredW022/dsc190-final_project/main/scripts/setup-ubuntu.sh
+bash setup-ubuntu.sh
+```
+
+From a Take Notes source checkout, run the script included in the repository.
+
+```bash
+bash scripts/setup-ubuntu.sh
+```
+
+### Launch
+
+From the installation folder or the source checkout, launch the terminal interface.
 
 ```powershell
 uv run practice-video
@@ -61,19 +91,6 @@ The standard installation includes the graphical review window. Select a recordi
 
 ```powershell
 uv run practice-video review 1
-```
-
-On Ubuntu or WSL, run the setup from the Take Notes checkout. It installs Qt's system libraries, syncs the Python dependencies, and checks that Qt can load PulseAudio and create a video widget.
-
-```bash
-bash scripts/setup-ubuntu.sh
-```
-
-If you installed Take Notes with `uv add` in a separate project, run the same setup from that project's directory.
-
-```bash
-curl -fLo setup-ubuntu.sh https://raw.githubusercontent.com/JaredW022/dsc190-final_project/main/scripts/setup-ubuntu.sh
-bash setup-ubuntu.sh
 ```
 
 Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pauses playback and saves your note at the current position. Click a dot above the timeline or a note in the sidebar to jump back. The window shares the SQLite library with `mark`, `notes`, and `search`. For a separate library, include `--db PATH` before `review`.
