@@ -3,7 +3,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import media
+from . import load_review, media
 from .library import (
     find_bookmarks,
     get_annotation,
@@ -116,19 +116,6 @@ def watch(connection, args):
     media.play(path, show_timestamp=args.show_timestamp, background=True)
     record_video_visit(connection, args.video)
     print(f"Opened {path.name}. Press Space in the player to pause.")
-
-
-def load_review():
-    try:
-        from . import review as review_ui
-    except ModuleNotFoundError as error:
-        if error.name != "PySide6":
-            raise
-        raise ValueError(
-            "The review window needs PySide6. Run this command with 'uv run --extra review' "
-            "using Python 3.11 through 3.15."
-        ) from error
-    return review_ui
 
 
 def review(connection, args):

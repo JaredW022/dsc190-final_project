@@ -2,7 +2,6 @@ import re
 import shutil
 import sqlite3
 import sys
-from importlib.util import find_spec
 from pathlib import Path
 
 from rich.text import Text
@@ -15,7 +14,7 @@ from textual.theme import Theme
 from textual.widgets import Button, Footer, Header, Input, OptionList, Static, Tree
 from textual.widgets.option_list import Option
 
-from . import media
+from . import load_review, media
 from .library import (
     find_bookmarks,
     list_recent_videos,
@@ -387,10 +386,7 @@ class LibraryApp(App[None]):
 
     def launch_review(self, *arguments):
         try:
-            if not find_spec("PySide6") or not find_spec("PySide6.QtMultimediaWidgets"):
-                raise ValueError(
-                    "Install the review extra with 'uv sync --extra review'."
-                )
+            load_review()
             media.launch_background(
                 [sys.executable, "-m", "practice_video.cli", "--db", str(self.db_path), *arguments]
             )
