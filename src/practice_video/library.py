@@ -9,6 +9,11 @@ CREATE TABLE IF NOT EXISTS videos (
     activity TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS recent_videos (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    visit_order INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bookmarks (
     id INTEGER PRIMARY KEY,
     video_id INTEGER NOT NULL REFERENCES videos(id),
@@ -66,13 +71,38 @@ def list_videos(connection, activity):
     )
 
 
+def list_recent_videos(connection, limit=5):
+    return connection.execute(
+        """
+        SELECT v.id, v.path, v.activity
+        FROM videos AS v LEFT JOIN recent_videos AS r ON r.video_id = v.id
+        ORDER BY r.visit_order DESC, v.id DESC
+        LIMIT ?
+        """,
+        (limit,),
+    )
+
+
+def record_video_visit(connection, video_id):
+    connection.execute(
+        """
+        INSERT INTO recent_videos (video_id, visit_order)
+        VALUES (?, (SELECT coalesce(max(visit_order), 0) + 1 FROM recent_videos))
+        ON CONFLICT(video_id) DO UPDATE SET visit_order = excluded.visit_order
+        """,
+        (video_id,),
+    )
+
+
 def register_video(connection, path, activity):
     cursor = connection.execute(
         "INSERT INTO videos (path, activity) VALUES (?, ?) ON CONFLICT(path) DO NOTHING",
         (str(path), activity),
     )
     if cursor.rowcount:
-        return cursor.lastrowid, True
+        video_id = cursor.lastrowid
+        record_video_visit(connection, video_id)
+        return video_id, True
 
     existing = connection.execute(
         "SELECT id, activity FROM videos WHERE path = ?", (str(path),)

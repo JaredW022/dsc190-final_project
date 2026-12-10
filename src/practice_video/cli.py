@@ -10,6 +10,7 @@ from .library import (
     get_bookmark_frame,
     list_videos,
     open_library,
+    record_video_visit,
     register_video,
     save_bookmark,
 )
@@ -113,6 +114,7 @@ def watch(connection, args):
     video = get_video(connection, args.video)
     path = require_file(Path(video["path"]))
     media.play(path, show_timestamp=args.show_timestamp, background=True)
+    record_video_visit(connection, args.video)
     print(f"Opened {path.name}. Press Space in the player to pause.")
 
 
@@ -132,7 +134,10 @@ def load_review():
 def review(connection, args):
     video = get_video(connection, args.video)
     path = require_file(Path(video["path"]))
-    load_review().run_review(connection, args.video, path, play_from=args.play_from)
+    review_ui = load_review()
+    with connection:
+        record_video_visit(connection, args.video)
+    review_ui.run_review(connection, args.video, path, play_from=args.play_from)
 
 
 def edit_annotation(connection, args):
@@ -159,7 +164,7 @@ def terminal_interface(connection, args):
 def replay(connection, args):
     row = connection.execute(
         """
-        SELECT b.timestamp_ms, v.path
+        SELECT b.video_id, b.timestamp_ms, v.path
         FROM bookmarks AS b JOIN videos AS v ON v.id = b.video_id
         WHERE b.id = ?
         """,
@@ -170,6 +175,7 @@ def replay(connection, args):
     path = require_file(Path(row["path"]))
     print(f"Opening {path.name} at {format_timestamp(row['timestamp_ms'])}.", flush=True)
     media.play(path, row["timestamp_ms"], show_timestamp=args.show_timestamp)
+    record_video_visit(connection, row["video_id"])
 
 
 def export_frame(connection, args):
