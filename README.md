@@ -28,7 +28,7 @@ The default database is `~/.practice-video/library.sqlite3`. To test with a sepa
 uv run --extra tui practice-video tui
 ```
 
-**Recent** shows the last five recordings you added or opened. **Activity folders** contains the whole library. Activity names like `Saxophone` and `saxophone` share a folder. Click a folder or press **Enter** to expand it.
+The **Recent** panel shows the last five recordings you added or opened. Below it, the larger **Activity folders** panel contains the whole library. Activity names like `Saxophone` and `saxophone` share a folder. Click a folder or press **Enter** to expand it.
 
 Use **Tab** to switch between panels and search fields, and the **arrow keys** to browse. Double-click a recording or press **W** to watch it. Press **V** to open the selected recording in the review window. Press **A** to add a recording, **M** to bookmark the selected recording, and **Enter** on a bookmark to open it. **R** replays the original moment.
 

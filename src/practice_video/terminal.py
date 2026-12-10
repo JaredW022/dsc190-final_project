@@ -9,7 +9,7 @@ from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.events import Click
+from textual.events import Click, DescendantFocus
 from textual.screen import ModalScreen
 from textual.theme import Theme
 from textual.widgets import Button, Footer, Header, Input, OptionList, Static, Tree
@@ -107,11 +107,15 @@ class LibraryApp(App[None]):
     #library { height: 1fr; padding: 0 1; }
     .panel { height: 1fr; border: round #3a3a3a; background: $surface; padding: 0 1; }
     .panel:focus-within { border: round $primary; }
-    #recordings-panel { width: 36%; margin-right: 1; }
+    #recordings-column { width: 36%; height: 1fr; margin-right: 1; }
+    #recordings-column .panel { border-title-style: bold; }
+    #recent-panel { height: 4fr; margin-bottom: 1; }
+    #activities-panel { height: 5fr; }
     #bookmarks-panel { width: 1fr; }
     .panel-title { text-style: bold; color: $foreground; height: auto; margin-bottom: 1; }
     OptionList, Tree { height: 1fr; background: $surface; border: none; padding: 0; }
-    OptionList > .option-list--option-highlighted, Tree > .tree--cursor {
+    Tree > .tree--cursor { background: $surface; color: $foreground; }
+    OptionList > .option-list--option-highlighted, Tree.active > .tree--cursor {
         background: #203434; color: $foreground;
     }
     #note-details {
@@ -145,12 +149,18 @@ class LibraryApp(App[None]):
             yield Input(placeholder="Search notes across recordings", id="note-search", classes="filter")
             yield Input(placeholder="Activity regex", id="activity-filter", classes="filter")
         with Horizontal(id="library"):
-            with Vertical(id="recordings-panel", classes="panel"):
-                yield Static("Library", classes="panel-title")
-                recordings = Tree("Library", id="recordings")
-                recordings.show_root = False
-                recordings.guide_depth = 2
-                yield recordings
+            with Vertical(id="recordings-column"):
+                with Vertical(id="recent-panel", classes="panel") as panel:
+                    panel.border_title = "Recent"
+                    recent = Tree("Recent", id="recent", classes="recording-list active")
+                    recent.show_root = False
+                    yield recent
+                with Vertical(id="activities-panel", classes="panel") as panel:
+                    panel.border_title = "Activity folders"
+                    activities = Tree("Activity folders", id="activities", classes="recording-list")
+                    activities.show_root = False
+                    activities.guide_depth = 2
+                    yield activities
             with Vertical(id="bookmarks-panel", classes="panel"):
                 yield Static("Bookmarks", id="bookmarks-heading", classes="panel-title")
                 yield OptionList(id="bookmarks")
@@ -160,8 +170,9 @@ class LibraryApp(App[None]):
 
     def on_mount(self):
         self.data_version = self.connection.execute("PRAGMA data_version").fetchone()[0]
+        self.active_recordings = self.query_one("#recent", Tree)
         self.load_recordings()
-        self.query_one("#recordings").focus()
+        self.active_recordings.focus()
         self.set_interval(1, self.refresh_library)
 
     def refresh_library(self):
@@ -178,7 +189,7 @@ class LibraryApp(App[None]):
         self.load_recordings(bookmark_id=bookmark["id"] if bookmark is not None else None)
 
     def selected_recording(self):
-        node = self.query_one("#recordings", Tree).cursor_node
+        node = self.active_recordings.cursor_node
         return self.recording_rows.get(node.data) if node is not None else None
 
     def selected_bookmark(self):
@@ -186,48 +197,49 @@ class LibraryApp(App[None]):
         return self.bookmark_rows[index] if index is not None else None
 
     def load_recordings(self, selected_id=None, bookmark_id=None):
-        recordings = self.query_one("#recordings", Tree)
-        previous = recordings.cursor_node
-        location = (previous.parent.data, previous.data) if previous and previous.parent else None
-        sections = {node.data: node for node in recordings.root.children}
-        folders_open = set()
-        if sections:
-            folders_open = {node.data for node in sections["activities"].children if node.is_expanded}
-        recent_open = not sections or sections["recent"].is_expanded
-        activities_open = not sections or sections["activities"].is_expanded
-        recordings.move_cursor(None)
-        recordings.clear()
-        recent = recordings.root.add("Recent", "recent", expand=recent_open)
-        activities = recordings.root.add("Activity folders", "activities", expand=activities_open)
-        nodes = {(None, "recent"): recent, (None, "activities"): activities}
+        recent = self.query_one("#recent", Tree)
+        activities = self.query_one("#activities", Tree)
+        previous_recent = recent.cursor_node.data if recent.cursor_node is not None else None
+        previous_activity = activities.cursor_node.data if activities.cursor_node is not None else None
+        folders_open = {node.data for node in activities.root.children if node.is_expanded}
+        for tree in (recent, activities):
+            tree.move_cursor(None)
+            tree.clear()
 
         self.recording_rows = {row["id"]: row for row in list_videos(self.connection, None)}
+        activity_nodes = {}
         for row in sorted(self.recording_rows.values(), key=lambda row: row["activity"].casefold()):
-            key = "activity:" + row["activity"].casefold()
-            folder = nodes.get(("activities", key))
+            key = row["activity"].casefold()
+            folder = activity_nodes.get(key)
             if folder is None:
-                folder = activities.add(Text(row["activity"]), key, expand=key in folders_open)
-                nodes[("activities", key)] = folder
-            nodes[(key, row["id"])] = folder.add_leaf(Text(Path(row["path"]).name), row["id"])
+                folder = activities.root.add(Text(row["activity"]), key, expand=key in folders_open)
+                activity_nodes[key] = folder
+            activity_nodes[row["id"]] = folder.add_leaf(Text(Path(row["path"]).name), row["id"])
 
+        recent_nodes = {}
         for row in list_recent_videos(self.connection):
             label = Text.assemble(Path(row["path"]).name, (f"  [{row['activity']}]", "dim"))
-            nodes[("recent", row["id"])] = recent.add_leaf(label, row["id"])
+            recent_nodes[row["id"]] = recent.root.add_leaf(label, row["id"])
 
-        target = nodes.get(location)
-        if target is None and selected_id is None and previous is not None:
-            selected_id = previous.data
+        recent_target = recent_nodes.get(previous_recent)
+        activity_target = activity_nodes.get(previous_activity)
+        move_focus = selected_id is not None or self.active_recordings.has_focus
+        if selected_id is None and self.active_recordings is recent and recent_target is None:
+            selected_id = previous_recent
         if selected_id in self.recording_rows:
-            target = nodes.get(("recent", selected_id))
-            if target is None:
-                activities.expand()
-                key = "activity:" + self.recording_rows[selected_id]["activity"].casefold()
-                target = nodes[(key, selected_id)]
-            target.parent.expand()
-        if target is None:
-            target = recent.children[0] if recent.is_expanded and recent.children else recent
-        recordings.get_node_at_line(0)  # Lay out the new nodes before restoring the cursor.
-        recordings.move_cursor(target if target.line >= 0 else recent)
+            if selected_id in recent_nodes:
+                recent_target = recent_nodes[selected_id]
+                self.activate_recordings(recent)
+            else:
+                activity_target = activity_nodes[selected_id]
+                activity_target.parent.expand()
+                self.activate_recordings(activities)
+
+        for tree, target in ((recent, recent_target), (activities, activity_target)):
+            first = tree.get_node_at_line(0)  # Lay out the new nodes before restoring the cursor.
+            tree.move_cursor(target if target is not None and target.line >= 0 else first)
+        if move_focus:
+            self.active_recordings.focus()
         self.load_bookmarks(bookmark_id)
 
     def load_bookmarks(self, selected_id=None):
@@ -272,13 +284,28 @@ class LibraryApp(App[None]):
         )
         self.show_note()
 
-    @on(Tree.NodeHighlighted, "#recordings")
+    def activate_recordings(self, tree):
+        self.active_recordings.remove_class("active")
+        self.active_recordings = tree
+        tree.add_class("active")
+
+    @on(DescendantFocus, ".recording-list")
+    def focus_recording_list(self, event: DescendantFocus):
+        if event.widget is not self.active_recordings:
+            self.activate_recordings(event.widget)
+            self.filter_bookmarks()
+
+    @on(Tree.NodeHighlighted, ".recording-list")
+    def highlight_recording(self, event: Tree.NodeHighlighted):
+        if event.control is self.active_recordings:
+            self.filter_bookmarks()
+
     @on(Input.Changed, ".filter")
     def filter_bookmarks(self):
         bookmark = self.selected_bookmark()
         self.load_bookmarks(bookmark["id"] if bookmark is not None else None)
 
-    @on(Tree.NodeSelected, "#recordings")
+    @on(Tree.NodeSelected, ".recording-list")
     def select_recording_node(self, event: Tree.NodeSelected):
         if event.node.data in self.recording_rows:
             self.focus_bookmarks()
@@ -317,7 +344,7 @@ class LibraryApp(App[None]):
     def action_clear_search(self):
         self.query_one("#note-search", Input).value = ""
         self.query_one("#activity-filter", Input).value = ""
-        self.query_one("#recordings").focus()
+        self.active_recordings.focus()
 
     def action_add_recording(self):
         def save(path, activity):
@@ -385,11 +412,11 @@ class LibraryApp(App[None]):
         except (OSError, ValueError, sqlite3.Error) as error:
             self.notify(str(error), severity="error", markup=False)
 
-    @on(Click, "#recordings")
+    @on(Click, ".recording-list")
     def open_recording_on_double_click(self, event: Click):
         line = event.style.meta.get("line")
         if event.button == 1 and event.chain == 2 and line is not None:
-            node = self.query_one("#recordings", Tree).get_node_at_line(line)
+            node = event.control.get_node_at_line(line)
             if node is not None and node.data in self.recording_rows:
                 self.play_recording(self.recording_rows[node.data], node.data)
 
