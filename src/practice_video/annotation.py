@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
@@ -183,6 +183,8 @@ def encode_image(image, image_format, quality=-1):
 
 
 class FrameViewport(QScrollArea):
+    zoom_changed = Signal(float)
+
     def __init__(self, canvas):
         super().__init__()
         self.canvas = canvas
@@ -191,6 +193,8 @@ class FrameViewport(QScrollArea):
         self.setMinimumSize(280, 180)
         self.viewport().setStyleSheet("background-color: #151515")
         self.setWidget(canvas)
+        self.canvas.installEventFilter(self)
+        self.canvas.setToolTip("Scroll to zoom. Use the scrollbars to pan.")
         self.resize_canvas()
 
     def resize_canvas(self):
@@ -203,19 +207,48 @@ class FrameViewport(QScrollArea):
         super().resizeEvent(event)
         self.resize_canvas()
 
-    def set_zoom(self, zoom):
-        center = self.canvas.mapFrom(self.viewport(), self.viewport().rect().center())
-        relative_x = center.x() / self.canvas.width()
-        relative_y = center.y() / self.canvas.height()
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Wheel and watched is self.canvas and self.zoom_from_wheel(event):
+            return True
+        return super().eventFilter(watched, event)
+
+    def wheelEvent(self, event):
+        if not self.zoom_from_wheel(event):
+            super().wheelEvent(event)
+
+    def zoom_from_wheel(self, event):
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if not delta:
+            return False
+        steps = max(-8, min(8, delta / 120))
+        self.set_zoom(self.zoom * 1.2 ** steps, self.viewport().mapFromGlobal(event.globalPosition()))
+        event.accept()
+        return True
+
+    def set_zoom(self, zoom, anchor=None):
+        zoom = max(1.0, min(4.0, zoom))
+        if zoom == self.zoom:
+            return
+        viewport = self.viewport()
+        anchor = QPointF(viewport.rect().center()) if anchor is None else anchor
+        point = self.canvas.mapFrom(viewport, anchor)
+        image = self.canvas.image_rect()
+        if not image.contains(point):
+            anchor = QPointF(viewport.rect().center())
+            point = self.canvas.mapFrom(viewport, anchor)
+        relative_x = (point.x() - image.x()) / image.width()
+        relative_y = (point.y() - image.y()) / image.height()
         self.zoom = zoom
         self.resize_canvas()
-        # Keep the same part of the image under the middle of the viewport.
+        image = self.canvas.image_rect()
+        # Keep the same point on the still under the pointer as the zoom changes.
         self.horizontalScrollBar().setValue(
-            round(relative_x * self.canvas.width() - self.viewport().width() / 2)
+            round(image.x() + relative_x * image.width() - anchor.x())
         )
         self.verticalScrollBar().setValue(
-            round(relative_y * self.canvas.height() - self.viewport().height() / 2)
+            round(image.y() + relative_y * image.height() - anchor.y())
         )
+        self.zoom_changed.emit(zoom)
 
 
 class AnnotationDialog(QDialog):
@@ -253,13 +286,10 @@ class AnnotationDialog(QDialog):
         undo.clicked.connect(self.canvas.undo)
         pen_label = QLabel("Pen color")
         pen_label.setBuddy(colors)
-        zoom = QComboBox()
-        zoom.addItem("Fit", 1.0)
-        for value in (150, 200, 300, 400):
-            zoom.addItem(f"{value}%", value / 100)
-        zoom.currentIndexChanged.connect(lambda _: viewport.set_zoom(zoom.currentData()))
-        zoom_label = QLabel("Zoom")
-        zoom_label.setBuddy(zoom)
+        zoom_label = QLabel("Zoom 100%")
+        viewport.zoom_changed.connect(lambda zoom: zoom_label.setText(f"Zoom {zoom:.0%}"))
+        fit = QPushButton("Fit")
+        fit.clicked.connect(lambda: viewport.set_zoom(1.0))
         tools = QHBoxLayout()
         tools.addWidget(mode_label)
         tools.addWidget(mode)
@@ -268,7 +298,7 @@ class AnnotationDialog(QDialog):
         tools.addWidget(undo)
         tools.addStretch()
         tools.addWidget(zoom_label)
-        tools.addWidget(zoom)
+        tools.addWidget(fit)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         save = buttons.button(QDialogButtonBox.StandardButton.Save)
