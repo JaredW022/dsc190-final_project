@@ -3,12 +3,15 @@ name = "practice-video"
 version = "0.1.0"
 description = "Search and revisit timestamped notes on local practice videos."
 readme = "README.md"
-requires-python = ">=3.11"
-dependencies = ["textual>=8.2.8,<9"]
+requires-python = ">=3.11,<3.16"
+dependencies = [
+    "PySide6-Addons>=6.8,<7",
+    "textual>=8.2.8,<9",
+]
 
 [project.optional-dependencies]
-review = ["PySide6-Addons>=6.8,<7; python_version < '3.16'"]
-# Compatibility with installs that request practice-video[tui].
+# Compatibility with existing installs that request either extra.
+review = []
 tui = []
 
 [project.scripts]

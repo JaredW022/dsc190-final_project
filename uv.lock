@@ -1,6 +1,6 @@
 version = 1
 revision = 5
-requires-python = ">=3.11"
+requires-python = ">=3.11, <3.16"
 
 [[package]]
 name = "linkify-it-py"
@@ -63,17 +63,13 @@ name = "practice-video"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "pyside6-addons" },
     { name = "textual" },
-]
-
-[package.optional-dependencies]
-review = [
-    { name = "pyside6-addons", marker = "python_full_version < '3.16'" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "pyside6-addons", marker = "python_full_version < '3.16' and extra == 'review'", specifier = ">=6.8,<7" },
+    { name = "pyside6-addons", specifier = ">=6.8,<7" },
     { name = "textual", specifier = ">=8.2.8,<9" },
 ]
 provides-extras = ["review", "tui"]

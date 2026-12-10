@@ -4,7 +4,7 @@ Save timestamped notes on videos you already have, then search for a specific mo
 
 ## Usage
 
-Launch Take Notes with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 or newer.
+Launch Take Notes with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 through 3.15.
 
 ```powershell
 uv run practice-video
@@ -37,7 +37,7 @@ Use **Tab** to switch between panels and search fields, and the **arrow keys** t
 
 The search fields match bookmarks across recordings. The **Activity regex** field ignores capitalization. For example, `^sax` matches `Saxophone` and `saxophone`. Press **Esc** to return to the selected recording's bookmarks. The terminal interface shares the library with the CLI and review window.
 
-Playback opens in `ffplay` when available. Otherwise, it opens in the review window if the [review extra](#review-window) is installed.
+Playback opens in `ffplay` when available. Otherwise, it opens in the [review window](#review-window).
 
 ### Watch, replay, and capture still frames
 
@@ -57,20 +57,17 @@ uv run practice-video frame 3 "$env:TEMP\phrase.jpg"
 
 ### Review window
 
-The review window uses the optional PySide6 extra and Python 3.11 through 3.15. If you installed Take Notes from GitHub, add the extra in the same `uv` project.
+The standard installation includes the graphical review window. Select a recording and press **V**, or open one by ID from the command line.
 
 ```powershell
-uv add "practice-video[review]"
-uv run practice-video
+uv run practice-video review 1
 ```
 
-Select a recording and press **V** to open the review window. From the source checkout, you can also open a recording by ID.
+On Ubuntu and WSL, install the system libraries Qt uses for audio and X11. `uv` installs the Python packages.
 
-```powershell
-uv run --extra review practice-video review 1
+```bash
+sudo apt install libpulse0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1
 ```
-
-On Ubuntu, install `libpulse0` if Qt reports that `libpulse.so.0` is missing.
 
 Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pauses playback and saves your note at the current position. Click a dot above the timeline or a note in the sidebar to jump back. The window shares the SQLite library with `mark`, `notes`, and `search`. For a separate library, include `--db PATH` before `review`.
 
@@ -87,6 +84,6 @@ Earlier JPEG bookmarks are labeled **Flattened annotation**. When the editor fin
 You can also edit an annotation by bookmark ID or export it as a JPEG.
 
 ```powershell
-uv run --extra review practice-video annotation 1
+uv run practice-video annotation 1
 uv run practice-video frame 1 "annotation.jpg"
 ```

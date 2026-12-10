@@ -10,9 +10,8 @@ def load_review():
         if not (error.name == "PySide6" or (error.name or "").startswith("PySide6.")):
             raise
         raise ValueError(
-            "The review window needs the review extra and Python 3.11 through 3.15. "
-            "For a GitHub install, run uv add 'practice-video[review]'. "
-            "In a source checkout, run uv sync --extra review."
+            "The review window needs PySide6. Run 'uv sync' in your project "
+            "using Python 3.11 through 3.15."
         ) from error
     except ImportError as error:
         raise ValueError(f"Could not load the review window ({error}).") from error
