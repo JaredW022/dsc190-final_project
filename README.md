@@ -25,18 +25,27 @@ uv run practice-video
 
 Take Notes opens your library automatically. Use **Tab** to move between panels and **Q** to quit.
 
+![Take Notes terminal library with recent recordings, activity folders, and timestamped bookmarks](images/command_line_interface.png)
+
 ### Add and review a recording
 
 1. Press **A** and enter the file path and an activity such as `Saxophone`. The recording stays in its original folder.
+
+   ![Add recording dialog with file path and activity fields](images/adding_file_path.png)
+
 2. Select the recording in **Recent** or expand its group under **Activity folders**. Click a folder or press **Enter** to expand it. Activity names such as `Saxophone` and `saxophone` share a folder.
 3. Press **V** to open the review window. Use **Play** to listen or watch, and drag the timeline to scrub.
 4. Choose **Add bookmark** at a moment you want to revisit. Playback pauses while you write the note. Click a dot on the timeline or a bookmark in the sidebar to jump back to that moment.
+
+![Review window with a video timeline and a sidebar of annotations for the selected recording](images/whole_video_annotations.png)
 
 For quick playback from the terminal interface, double-click a recording or press **W**. Take Notes opens `ffplay` when available and otherwise uses the review window. Press **R** on a bookmark to replay its original moment.
 
 ### Annotate a still frame
 
 Choose **Annotate frame** in the review window to pause at the current timestamp. Draw with **Freehand** or **Straight line**, remove ink with **Eraser**, and use **Undo stroke** to reverse a change. Scroll over the still to zoom, pan with the scrollbars, and choose **Fit** to return to the full frame.
+
+![Annotation editor with drawn lines and a written note on a paused practice frame](images/annotation_example.png)
 
 Choose **Save** to add the drawing and its optional note as a bookmark. To revise it later, choose **Edit annotation** in the review window or press **Enter** on the annotation in the terminal interface. **Delete annotation** removes the bookmark and drawing after confirmation.
 
