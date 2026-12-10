@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -42,7 +43,6 @@ class FrameCanvas(QWidget):
         self.tool = "freehand"
         self.active_path = None
         self.active_straight_line = False
-        self.setMinimumSize(280, 180)
         self.setAccessibleName("Annotation canvas")
         self.setCursor(Qt.CursorShape.CrossCursor)
 
@@ -64,14 +64,16 @@ class FrameCanvas(QWidget):
             min(max(y, 0), self.image.height() - 1),
         )
 
-    def render_strokes(self, size, *, flattened=False):
+    def render_strokes(self, target, visible, *, flattened=False):
+        size = visible.size().toSize().expandedTo(QSize(1, 1))
         layer = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
         layer.fill(Qt.GlobalColor.transparent)
         painter = QPainter(layer)
+        painter.translate(target.topLeft() - visible.topLeft())
         if flattened:
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawImage(layer.rect(), self.image)
-        painter.scale(size.width() / self.image.width(), size.height() / self.image.height())
+            painter.drawImage(QRectF(QPointF(), target.size()), self.image)
+        painter.scale(target.width() / self.image.width(), target.height() / self.image.height())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for color, path in self.strokes:
             if flattened and color != RESTORE_STROKE:
@@ -97,23 +99,24 @@ class FrameCanvas(QWidget):
     def has_restorations(self):
         return any(color == RESTORE_STROKE for color, _ in self.strokes)
 
-    def paint_frame(self, painter, target):
-        if target.isEmpty():
+    def paint_frame(self, painter, target, clip=None):
+        visible = target if clip is None else target.intersected(clip)
+        if visible.isEmpty():
             return
-        size = target.size().toSize()
         if self.clean_image is not None and self.has_restorations():
             painter.drawImage(target, self.clean_image)
-            painter.drawImage(target, self.render_strokes(size, flattened=True))
+            painter.drawImage(visible, self.render_strokes(target, visible, flattened=True))
         else:
             painter.drawImage(target, self.image)
         if self.strokes:
-            painter.drawImage(target, self.render_strokes(size))
+            painter.drawImage(visible, self.render_strokes(target, visible))
 
-    def paintEvent(self, _event):
+    def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#151515"))
+        painter.fillRect(event.rect(), QColor("#151515"))
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        self.paint_frame(painter, self.image_rect())
+        clip = event.rect().intersected(self.visibleRegion().boundingRect())
+        self.paint_frame(painter, self.image_rect(), QRectF(clip))
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton or not self.image_rect().contains(event.position()):
@@ -179,6 +182,42 @@ def encode_image(image, image_format, quality=-1):
     return bytes(buffer.data())
 
 
+class FrameViewport(QScrollArea):
+    def __init__(self, canvas):
+        super().__init__()
+        self.canvas = canvas
+        self.zoom = 1.0
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMinimumSize(280, 180)
+        self.viewport().setStyleSheet("background-color: #151515")
+        self.setWidget(canvas)
+        self.resize_canvas()
+
+    def resize_canvas(self):
+        fitted = self.canvas.image.size().scaled(
+            self.maximumViewportSize(), Qt.AspectRatioMode.KeepAspectRatio
+        )
+        self.canvas.resize((fitted * self.zoom).expandedTo(QSize(1, 1)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.resize_canvas()
+
+    def set_zoom(self, zoom):
+        center = self.canvas.mapFrom(self.viewport(), self.viewport().rect().center())
+        relative_x = center.x() / self.canvas.width()
+        relative_y = center.y() / self.canvas.height()
+        self.zoom = zoom
+        self.resize_canvas()
+        # Keep the same part of the image under the middle of the viewport.
+        self.horizontalScrollBar().setValue(
+            round(relative_x * self.canvas.width() - self.viewport().width() / 2)
+        )
+        self.verticalScrollBar().setValue(
+            round(relative_y * self.canvas.height() - self.viewport().height() / 2)
+        )
+
+
 class AnnotationDialog(QDialog):
     DELETE_REQUESTED = 2
 
@@ -188,6 +227,7 @@ class AnnotationDialog(QDialog):
         self.setWindowTitle(f"{title} at {format_timestamp(timestamp)}")
         self.resize(900, 640)
         self.canvas = FrameCanvas(image, drawing)
+        viewport = FrameViewport(self.canvas)
         self.note = QLineEdit(note)
         self.note.setPlaceholderText("Optional note")
         self.note.setAccessibleName("Optional note")
@@ -213,6 +253,13 @@ class AnnotationDialog(QDialog):
         undo.clicked.connect(self.canvas.undo)
         pen_label = QLabel("Pen color")
         pen_label.setBuddy(colors)
+        zoom = QComboBox()
+        zoom.addItem("Fit", 1.0)
+        for value in (150, 200, 300, 400):
+            zoom.addItem(f"{value}%", value / 100)
+        zoom.currentIndexChanged.connect(lambda _: viewport.set_zoom(zoom.currentData()))
+        zoom_label = QLabel("Zoom")
+        zoom_label.setBuddy(zoom)
         tools = QHBoxLayout()
         tools.addWidget(mode_label)
         tools.addWidget(mode)
@@ -220,6 +267,8 @@ class AnnotationDialog(QDialog):
         tools.addWidget(colors)
         tools.addWidget(undo)
         tools.addStretch()
+        tools.addWidget(zoom_label)
+        tools.addWidget(zoom)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         save = buttons.button(QDialogButtonBox.StandardButton.Save)
@@ -234,7 +283,7 @@ class AnnotationDialog(QDialog):
         buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(self.canvas, 1)
+        layout.addWidget(viewport, 1)
         layout.addLayout(tools)
         layout.addWidget(self.note)
         layout.addWidget(buttons)

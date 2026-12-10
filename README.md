@@ -62,6 +62,8 @@ Use **Play** to start. Click or drag the timeline to scrub. **Add bookmark** pau
 
 In the review window, select **Annotate frame** to pause at the current timestamp. Choose **Freehand** to follow the pointer, **Straight line** to connect the ends of a drag, or **Eraser** to remove editable ink. **Undo stroke** also reverses erasing. Draw on the still, optionally add a note, and select **Save**. The annotation appears on the timeline and in the bookmark list.
 
+Use **Zoom** to enlarge the still up to 400% of **Fit**. Pan with the scrollbars and choose **Fit** to see the whole frame again. The saved image uses the original frame resolution.
+
 Choose **Edit annotation** in the review window or press **Enter** on its row in the terminal to reopen the drawing. You can add strokes, undo saved strokes, and change the note. Saving updates the same bookmark. Choose **Delete annotation** and confirm to remove the bookmark and its drawing.
 
 Earlier JPEG bookmarks are labeled **Flattened annotation**. When the editor finds a matching frame in the original recording, **Eraser** restores the pixels beneath those flattened marks. The first saved restoration keeps a copy of the matching still for later edits. If the source frame is unavailable, the eraser can still remove ink drawn on top.
