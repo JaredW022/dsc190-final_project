@@ -1,6 +1,6 @@
 # Take Notes
 
-Save timestamped notes on videos you already have, then search for a specific moment across practice sessions and replay it. The library stores video paths, bookmarks, and optional still frames in a local SQLite database.
+Take Notes is meant to be an interface, designed to be an organized way to annotate videos on your computer. From this, you can add notes to specific time stamps within a video, annotate on still frames, grouped by activities. This allows for reference ease of reference to things that you were actively working on, as well as for noted comparison between two different videos. 
 
 ## Usage
 
