@@ -389,7 +389,7 @@ class LibraryApp(App[None]):
         try:
             if not find_spec("PySide6") or not find_spec("PySide6.QtMultimediaWidgets"):
                 raise ValueError(
-                    "Install the review extra with 'uv sync --extra tui --extra review'."
+                    "Install the review extra with 'uv sync --extra review'."
                 )
             media.launch_background(
                 [sys.executable, "-m", "practice_video.cli", "--db", str(self.db_path), *arguments]

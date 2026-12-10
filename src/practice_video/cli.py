@@ -156,7 +156,7 @@ def terminal_interface(connection, args):
         if error.name not in {"textual", "rich"}:
             raise
         raise ValueError(
-            "The terminal interface needs Textual. Run 'uv run --extra tui practice-video tui'."
+            "The terminal interface needs Textual. Run 'uv sync' from the project checkout."
         ) from error
     LibraryApp(connection, args.db.expanduser().resolve()).run()
 
@@ -194,6 +194,7 @@ def make_parser():
     parser = argparse.ArgumentParser(
         prog="practice-video",
         description="Take Notes saves timestamped notes and finds them across local recordings.",
+        epilog="Run practice-video without a subcommand to open the terminal interface.",
     )
     parser.add_argument(
         "--db",
@@ -201,7 +202,8 @@ def make_parser():
         default=Path("~/.practice-video/library.sqlite3"),
         help="library file (default: ~/.practice-video/library.sqlite3)",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser.set_defaults(handler=terminal_interface)
+    commands = parser.add_subparsers(dest="command")
 
     add = commands.add_parser("add", help="register a local video")
     add.add_argument("path", type=Path)

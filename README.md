@@ -4,10 +4,17 @@ Save timestamped notes on videos you already have, then search for a specific mo
 
 ## Usage
 
-From the checkout, use [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 or newer.
+Launch Take Notes with [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 or newer.
 
 ```powershell
-uv sync
+uv run practice-video
+```
+
+Take Notes opens your library automatically. Press **A** to add a recording or **Q** to quit.
+
+### CLI commands
+
+```powershell
 uv run practice-video --help
 uv run practice-video add "C:\path\to\practice.mp4" --activity saxophone
 uv run practice-video videos
@@ -24,17 +31,13 @@ The default database is `~/.practice-video/library.sqlite3`. To test with a sepa
 
 ### Interactive terminal library
 
-```powershell
-uv run --extra tui practice-video tui
-```
-
 The **Recent** panel shows the last five recordings you added or opened. Below it, the larger **Activity folders** panel contains the whole library. Activity names like `Saxophone` and `saxophone` share a folder. Click a folder or press **Enter** to expand it.
 
 Use **Tab** to switch between panels and search fields, and the **arrow keys** to browse. Double-click a recording or press **W** to watch it. Press **V** to open the selected recording in the review window. Press **A** to add a recording, **M** to bookmark the selected recording, and **Enter** on a bookmark to open it. **R** replays the original moment.
 
 The search fields match bookmarks across recordings. The **Activity regex** field ignores capitalization. For example, `^sax` matches `Saxophone` and `saxophone`. Press **Esc** to return to the selected recording's bookmarks. The terminal interface shares the library with the CLI and review window.
 
-Playback opens in `ffplay` when available. Otherwise, it opens in the review window if the review extra is installed. To enable both interfaces, use `uv sync --extra tui --extra review`.
+Playback opens in `ffplay` when available. Otherwise, it opens in the review window if the review extra is installed. From the checkout, install that extra with `uv sync --extra review`.
 
 ### Watch, replay, and capture still frames
 

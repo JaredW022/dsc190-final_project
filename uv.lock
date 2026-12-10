@@ -62,19 +62,19 @@ wheels = [
 name = "practice-video"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "textual" },
+]
 
 [package.optional-dependencies]
 review = [
     { name = "pyside6-addons", marker = "python_full_version < '3.16'" },
 ]
-tui = [
-    { name = "textual", marker = "python_full_version < '4'" },
-]
 
 [package.metadata]
 requires-dist = [
     { name = "pyside6-addons", marker = "python_full_version < '3.16' and extra == 'review'", specifier = ">=6.8,<7" },
-    { name = "textual", marker = "python_full_version < '4' and extra == 'tui'", specifier = ">=8.2.8,<9" },
+    { name = "textual", specifier = ">=8.2.8,<9" },
 ]
 provides-extras = ["review", "tui"]
 
