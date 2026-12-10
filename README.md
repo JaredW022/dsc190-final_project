@@ -55,7 +55,7 @@ Older drawings saved as a single image are marked **Flattened annotation**. If T
 
 ### Find and compare moments across recordings
 
-If you’re choosing between two saxophone takes, search for `tone` in **Search notes across recordings** and enter `^sax` in **Activity regex**. The results show the matching note, timestamp, and recording. Replay a result to hear the moment, then do the same with a bookmark from the other take. Activity matching ignores capitalization. Press **Esc** to clear the search.
+Enter a word or phrase in **Search notes across recordings** and use **Activity regex** to filter by activity. Each result shows the note, timestamp, and recording, so you can replay and compare specific moments across recordings. Activity matching ignores capitalization. Press **Esc** to clear the search.
 
 ### Ubuntu setup
 
