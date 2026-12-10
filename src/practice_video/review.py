@@ -117,7 +117,7 @@ class ReviewWindow(QWidget):
         self.video_id = video_id
         self.play_from = play_from
         self.resume_after_scrub = False
-        self.setWindowTitle(f"{path.name} · Practice video")
+        self.setWindowTitle(f"{path.name} · Take Notes")
         self.resize(1050, 640)
 
         self.player = QMediaPlayer(self)

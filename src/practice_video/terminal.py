@@ -85,7 +85,7 @@ class EntryDialog(ModalScreen[int | None]):
 
 
 class LibraryApp(App[None]):
-    TITLE = "Practice video"
+    TITLE = "Take Notes"
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
         ("a", "add_recording", "Add"),

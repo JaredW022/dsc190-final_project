@@ -192,7 +192,8 @@ def export_frame(connection, args):
 
 def make_parser():
     parser = argparse.ArgumentParser(
-        prog="practice-video", description="Bookmark and search moments in local practice videos."
+        prog="practice-video",
+        description="Take Notes saves timestamped notes and finds them across local recordings.",
     )
     parser.add_argument(
         "--db",

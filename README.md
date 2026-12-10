@@ -1,4 +1,4 @@
-# Practice video CLI
+# Take Notes
 
 Save timestamped notes on videos you already have, then search for a specific moment across practice sessions and replay it. The library stores video paths, bookmarks, and optional still frames in a local SQLite database.
 
