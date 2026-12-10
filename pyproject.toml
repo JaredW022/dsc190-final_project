@@ -3,9 +3,9 @@ name = "practice-video"
 version = "0.1.0"
 description = "Search and revisit timestamped notes on local practice videos."
 readme = "README.md"
-requires-python = ">=3.11,<3.16"
+requires-python = ">=3.10"
 dependencies = [
-    "PySide6-Addons>=6.8,<7",
+    "PySide6-Addons>=6.8,<7; python_version < '3.16'",
     "textual>=8.2.8,<9",
 ]
 

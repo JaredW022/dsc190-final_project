@@ -4,7 +4,7 @@ Take Notes is meant to be an interface, designed to be an organized way to annot
 
 ## Usage
 
-Take Notes uses [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11 through 3.15.
+Take Notes uses [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.10 or newer. The graphical review window is installed automatically on Python 3.10 through 3.15.
 
 ### Install and launch
 
