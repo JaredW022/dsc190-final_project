@@ -1,6 +1,6 @@
 # Take Notes
 
-Take Notes is meant to be an interface, designed to be an organized way to annotate videos on your computer. From this, you can add notes to specific time stamps within a video, annotate on still frames, grouped by activities. This allows for reference ease of reference to things that you were actively working on, as well as for noted comparison between two different videos. 
+Take Notes is meant to be an interface, designed to be an organized way to annotate videos on your computer. From this, you can add notes to specific time stamps within a video, annotate on still frames, grouped by activities. This allows for ease of reference to things that you were actively working on, as well as for noted comparison between two different videos. 
 
 [Source code on GitHub](https://github.com/JaredW022/dsc190-final_project)
 
